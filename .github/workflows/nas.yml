@@ -1,0 +1,73 @@
+name: Publish NAS image
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-agentrelay
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build and exercise both architectures before registry login
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          for arch in amd64 arm64; do
+            ref="$image:sha-$GITHUB_SHA-$arch"
+            docker buildx build --platform "linux/$arch" --load --provenance=false \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -f Dockerfile.office -t "$ref" .
+            bash tools/ci-container.sh "$ref" "$arch"
+          done
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested images and write pinned Compose bundle
+        run: |
+          set -euo pipefail
+          ref="$IMAGE:sha-$GITHUB_SHA"
+          docker push "$ref-amd64"
+          docker push "$ref-arm64"
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/result.json" -t "$ref" "$ref-amd64" "$ref-arm64"
+          docker buildx imagetools inspect "$ref" --raw > "$RUNNER_TEMP/index.json"
+          jq -e '([.manifests[].platform | select(.os=="linux") | .architecture] | sort) == ["amd64","arm64"]' "$RUNNER_TEMP/index.json"
+          digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/result.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          pinned="$IMAGE@$digest"
+          docker buildx imagetools inspect "$pinned" >/dev/null
+          sed "s|^OFFICE_IMAGE=.*|OFFICE_IMAGE=$pinned|" deploy/nas/.env.example > deploy/nas/office.env
+          docker compose -f deploy/nas/compose.yaml --env-file deploy/nas/office.env config -q
+          printf '### NAS image\n\n`OFFICE_IMAGE=%s`\n\nLinux amd64 + arm64 · %s\n' "$pinned" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: AgentRelay-NAS-Compose
+          retention-days: 30
+          if-no-files-found: error
+          path: |
+            deploy/nas/compose.yaml
+            deploy/nas/office.env
+            deploy/nas/README.md

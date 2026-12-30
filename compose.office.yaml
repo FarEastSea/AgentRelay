@@ -1,0 +1,26 @@
+services:
+  office:
+    build:
+      context: .
+      dockerfile: Dockerfile.office
+    ports:
+      - "${OFFICE_BIND:-127.0.0.1}:${OFFICE_PORT:-8765}:8765"
+    environment:
+      OFFICE_TLS_NAME: "${OFFICE_TLS_NAME:-localhost}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-B", "nas_probe.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    volumes:
+      - office-data:/data
+      - ./tls:/tls:ro
+    restart: unless-stopped
+volumes:
+  office-data:

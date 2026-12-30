@@ -1,0 +1,86 @@
+name: Verify AgentRelay
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -B -m unittest discover
+      - run: python -B -m tests.smoke.smoke_rejoin
+      - name: Build Windows application and setup
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./build_office.ps1
+      - name: Check isolated packaged service without model accounts
+        if: github.event_name != 'pull_request'
+        run: python -B -m tests.smoke.smoke_office_exe --commons --circle --runtime
+      - name: Hash the two executables
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        working-directory: artifacts/lab
+        run: |
+          Get-FileHash -Algorithm SHA256 -LiteralPath AgentRelayOffice.exe,AgentRelaySetup.exe |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: AgentRelay-Windows-x64-unsigned
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            artifacts/lab/AgentRelayOffice.exe
+            artifacts/lab/AgentRelaySetup.exe
+            artifacts/lab/SHA256SUMS.txt
+
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: python -B tools/check_tree.py
+      - run: 'python -m pip install --only-binary=:all: --require-hashes -r requirements-linux.lock'
+      - run: python -B -m unittest tests.test_office tests.test_mobile tests.test_world_snapshot
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: studio
+      - run: npm run check && npm run build
+        working-directory: studio
+      - run: bash -n tools/ci-container.sh && sh -n nas.sh
+      - run: docker compose -f compose.office.yaml config -q
+      - run: docker build -f Dockerfile.office -t agentrelay:check .
+      - run: bash tools/ci-container.sh agentrelay:check amd64

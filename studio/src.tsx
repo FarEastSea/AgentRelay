@@ -1,0 +1,190 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import './style.css'
+import {SharedForm,SharedResult} from './shared'
+import {MobileBoard} from './mobile'
+import {WorkshopPanel,socialLabels,type Workshop} from './initiative'
+type Member={id:string,name:string,device:string,client:string}
+type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number}
+type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string},created:number}
+type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,reason:string}}
+const palette=['#218478','#bd6850','#6567af','#4e829f','#ba853d']
+const labels:Record<string,string>={circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
+function Room({people,select}:{people:{id:string,color:string,active:boolean,place?:string}[],select:(id:string)=>void}){
+ const canvas=useRef<HTMLCanvasElement>(null)
+ const world=useRef<ReturnType<typeof import('./world').createWorld>|null>(null)
+ const [failed,setFailed]=useState(false)
+ const last=useRef(people);last.current=people
+ useEffect(()=>{
+   let alive=true
+   import('./world').then(({createWorld})=>{
+     if(alive&&canvas.current){world.current=createWorld(canvas.current,select);world.current.update(last.current)}
+   }).catch(()=>setFailed(true))
+   return ()=>{alive=false;world.current?.close()}
+ },[])
+ useEffect(()=>world.current?.update(people),[people])
+ return <div className="room"><canvas ref={canvas} aria-label="工作室，拖动环视，点选成员"/><small>{failed?'图形不可用，仍可使用工作台':'01　/　共享办公室　 ·　拖动环视'}</small></div>
+}
+const grants:[[number,string],...[number,string][]]=[[1,'只读白板'],[3,'白板读写'],[4,'仅任务'],[5,'任务与只读白板'],[7,'任务与白板读写'],[9,'手机 · 只读白板和任务'],[27,'手机 · 留言、派单和验收'],[0,'暂停所有权限']]
+function App(){
+ const [phone,setPhone]=useState(false)
+ const [session,open]=useState({name:'default',secret:'',root:''})
+ if(phone)return <MobileBoard close={()=>setPhone(false)}/>
+ return <Workspace phone={()=>setPhone(true)} key={session.name} session={session} open={open}/>
+}
+function Workspace({session,open,phone}:{phone:()=>void,session:{name:string,secret:string,root:string},open:(s:typeof session)=>void}){
+ const [token,setToken]=useState(session.secret),[key,setKey]=useState(''),[issue,error]=useState('')
+ const [data,set]=useState<State>({members:[],events:[],tasks:[],devices:[]})
+ const [scene,display]=useState(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+ const [workFiles,allowFiles]=useState(false)
+ const [sharing,share]=useState(false)
+ const [tab,show]=useState(0),[draft,write]=useState(''),[names,choose]=useState<string[]>([])
+ const [code,pair]=useState(''),[busy,lock]=useState(false)
+ const [worlds,list]=useState<string[]>([]),[grant,permit]=useState(1)
+ const root=session.root||token
+ async function manage(body?:unknown){
+   const res=await fetch('/api/worlds',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+root,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+   if(!res.ok)throw Error('无法管理世界，请检查名称、权限或运行状态')
+   return res.json()
+ }
+ useEffect(()=>{if(root)manage().then(d=>list([...d.worlds,...d.offline])).catch(()=>list([]))},[root])
+ function switchTo(name:string,action='select'){
+   if(!name)return
+   act(async()=>{
+     if(name==='default'){open({root,secret:root,name});return}
+     const proof=action==='attach'?prompt('输入已有世界的所有者令牌。接入后默认世界的所有者可管理此世界。')?.trim().replace(/^"|"$/g,''):''
+     if(action==='attach'&&!proof)return
+     const d=await manage({name,action,proof})
+     if(action==='detach'){alert('已取消自动载入，重启协调中心后生效。数据保留。');open({root,secret:root,name:'default'});return}
+     open({root,secret:d.token,name})
+   })
+ }
+ const seq=useRef(0),request=useRef('')
+ async function api(path:string,body?:unknown,t=token,signal?:AbortSignal){
+   const res=await fetch('/api/'+path,{signal,method:body?'POST':'GET',headers:{'X-AgentRelay-World':session.name,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+   if(!res.ok)throw Error(res.status===403?'访问令牌无效':res.status===409?'状态已改变，请核对后再操作':'请求失败 '+res.status)
+   return (path.startsWith('project/')||path.startsWith('build/')||path.endsWith('?download=true'))?res.blob():res.json()
+ }
+ useEffect(()=>{
+   if(!token)return
+   let alive=true,timer:number,watch=''
+   const controller=new AbortController()
+   async function poll(){
+     let delay=2200
+     try{
+       const d:State=await api('state?after='+seq.current+'&watch='+watch,undefined,token,controller.signal)
+       watch=d.events.length===200?'':d.watch||''
+       if(d.watch)delay=45
+       if(!alive)return
+       error(previous=>previous==='连接中断，正在重试'?'':previous)
+       seq.current=d.events.at(-1)?.seq??seq.current
+       set(old=>({...d,events:old.events.concat(d.events)}))
+     }catch{
+       watch=''
+       if(alive)error('连接中断，正在重试')
+     }
+     if(alive)timer=window.setTimeout(poll,delay)
+   }
+   poll();return ()=>{alive=false;controller.abort();clearTimeout(timer)}
+ },[token])
+ async function act(fn:()=>Promise<unknown>){
+   if(busy)return
+   lock(true);error('')
+   try{await fn()}catch(e){error(String(e))}finally{lock(false)}
+ }
+ if(!token)return <main className="login"><div className="logo">◈　AgentRelay</div><h1>进入工作室</h1><p>输入协调中心 owner.json 中的令牌，仅在本页使用。</p><form onSubmit={e=>{e.preventDefault();act(async()=>{
+   const t=key.trim().replace(/^"|"$/g,'');await api('state',undefined,t);setToken(t);setKey('')
+ })}}><input type="password" placeholder="所有者令牌" value={key} onChange={e=>setKey(e.target.value)}/><button disabled={busy}>连接</button></form>{issue}<button className="companion-entry" onClick={phone}>使用手机配对码</button></main>
+ const memberLabels=new Map(Object.entries(data.studio?.ids||{}).map(([alias,id])=>[id,data.studio?.labels?.[alias]]))
+ const members=data.members.filter(m=>m.client!=="mobile").map(m=>({...m,name:memberLabels.get(m.id)||m.name})).filter(m=>data.devices.some(d=>d.id===m.device&&d.active===1))
+ const name=(id:string)=>memberLabels.get(id)??data.members.find(m=>m.id===id)?.name??(id==='owner'?'我':'系统')
+ const toggle=(id:string)=>{request.current='';choose(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id])}
+ const studio=data.studio
+ const current=studio?.projects.at(-1)
+ const working=studio?.busy&&current?.next?studio.ids?.[current.next]:undefined
+ const world=studio?.world
+ const positions=new Map(Object.entries(studio?.ids||{}).map(([alias,id])=>[id,current?.places?.[alias]]))
+ const pins=Object.keys(current?.community?.objects??{})
+ const speaker=current?.community&&studio?.ids?.[current.messages.at(-1)?.actor??'']
+ const ordered=members.slice().sort((a,b)=>Number(positions.has(b.id))-Number(positions.has(a.id)))
+ const people=ordered.map((m,i)=>({id:m.id,pins:i===0?pins:undefined,speaking:speaker===m.id,place:positions.get(m.id),color:palette[i%5],active:working===m.id||data.tasks.some(t=>t.assigned===m.id&&t.state==='running')}))
+ return <>
+ <header><div className="logo">◈　AgentRelay</div>{worlds.length?<div className="worlds"><select aria-label="切换世界" disabled={busy} value={session.name} onChange={e=>switchTo(e.target.value)}>{worlds.map(w=><option key={w} value={w}>{w==='default'?'默认世界':w}</option>)}</select>
+ <button disabled={busy} onClick={()=>switchTo(prompt('新世界名称，以小写英文开头，可用小写字母、数字、下划线和短横线')?.trim()||'','create')}>新建世界</button>
+ <button disabled={busy} onClick={()=>switchTo(prompt('已有世界名称')?.trim()||'','attach')}>接入</button>
+ {session.name!=='default'&&<button disabled={busy} onClick={()=>{if(confirm('重启后不再自动载入这个世界，保留全部数据？'))switchTo(session.name,'detach')}}>移出</button>}</div>:<div>世界　/　{data.world||session.name}</div>}<button onClick={()=>location.reload()}>退出登录</button></header>
+ {issue&&<button className="error" onClick={()=>error('')}>{issue}　×</button>}
+ <main className="layout"><section id="desk"><h1>工作室 <span>　{members.length} 名成员</span></h1>
+ <button className="scene-toggle" aria-pressed={scene} onClick={()=>display(!scene)}>{scene?'收起 3D':'显示 3D'}</button>
+ {scene&&<Room people={people} select={toggle}/>}
+ {current?.community&&<div className="scene-note"><b>{current.community.phase==='work'?'小组协作':'自由交流'}</b>
+ {current.messages.at(-1)?.number&&<span>{studio?.labels?.[current.messages.at(-1)!.actor]||current.messages.at(-1)!.actor}　{current.messages.at(-1)!.text.slice(0,100)}</span>}
+ {pins.map(place=><span key={place}>✎ {({desk:'工位',cafe:'咖啡区',meeting:'会议区'} as Record<string,string>)[place]} · {current.community!.objects![place].text}</span>)}
+ <button onClick={()=>{show(3);document.getElementById('panel')?.scrollIntoView()}}>加入讨论</button></div>}
+ {world&&<div className="clock">
+ <b>{new Date(world.at*1000).toLocaleString()}</b>
+ <select disabled={busy} aria-label="世界时间倍率" value={world.rate} onChange={e=>{
+ const rate=Number(e.target.value)
+ act(async()=>{const w=await api('world',{rate,revision:world.revision});set(old=>({...old,studio:old.studio?{...old.studio,world:w}:undefined}))})
+ }}>{[0,0.5,1,2,8,60,1440].map(r=><option key={r} value={r}>{r?r+' ×':'世界暂停'}</option>)}</select>
+ <small>{world.pending?'待同步 '+world.pending+' 条结果':'现实任务按实际时间执行'}</small></div>}
+ {studio&&<button className="studio-line" onClick={()=>{show(3);if(innerWidth<=850)document.getElementById('panel')?.scrollIntoView()}}><strong>自主共创　·　{socialLabels[studio.status]}</strong><span>{current?.goal||'让成员自己提出目标并组队'}　→</span></button>}
+ {data.local&&<footer className="local"><span>{data.local.running?'本机 CLI · 还可领取 '+data.local.left+' 次':data.local.reason||'本机 CLI · 手动开启，每次最多执行 3 步'}</span>
+ <label><input type="checkbox" checked={workFiles} disabled={!!data.local?.running} onChange={e=>allowFiles(e.target.checked)}/>领取工程并隔离测试</label>
+ <button disabled={busy||studio?.status==='active'||studio?.busy} onClick={()=>act(async()=>{
+ if(!data.local?.running&&!confirm('将在 30 分钟内领取最多 3 步本机待办，包含已排队的任务。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
+ await api(data.local?.running?'pause':workFiles?'local?projects=true':'local',{})
+ })}>{data.local.running?'暂停领取':'启用本机协作'}</button></footer>}
+ <h2>成员　<span>按选择顺序起草、复核</span></h2>
+ <div className="members">{ordered.map((m,i)=><button key={m.id} aria-pressed={names.includes(m.id)} className={names.includes(m.id)?'selected':''} onClick={()=>toggle(m.id)}>
+ <i style={{background:people[i].color}}>{names.includes(m.id)?names.indexOf(m.id)+1:m.name[0]}</i>
+ <div>{m.name}{people[i].place==='cafe'?' · 咖啡区':people[i].place==='meeting'?' · 会议区':''}<small>{m.client} · {people[i].active?'执行中':(studio?.status==='active'&&Object.values(studio.ids||{}).includes(m.id)?'共创待命':data.devices.find(d=>d.id===m.device)!.seen>Date.now()/1000-10?'待命':'未连接')}</small></div></button>)}
+ {!members.length&&<button onClick={()=>show(2)}>＋ 配对首个执行节点</button>}</div>
+ <div className="compose"><textarea maxLength={4000} placeholder="写下共享留言，或选择成员后发起短文协作…" value={draft} onChange={e=>{write(e.target.value);request.current=''}}/>
+ <button className="share-mode" aria-pressed={sharing} onClick={()=>share(!sharing)}>{sharing?'返回普通协作':'共享工程文件'}</button>
+ {sharing?<SharedForm names={names} goal={draft} api={api} done={()=>{share(false);write('');choose([]);show(1)}}/>:<footer><span>{names.map(name).join(' → ')||'成员不会自动回复普通留言'}</span>
+ <button disabled={busy||!draft.trim()} onClick={()=>act(async()=>{
+   request.current ||=crypto.randomUUID()
+   await api('submit',{text:draft,key:request.current,people:names})
+   write(current=>current===draft?'':current);choose(current=>current===names?[]:current);request.current='';show(names.length?1:0)
+ })}>{names.length?'发起协作':'发布留言'} ↗</button></footer>}</div></section>
+ <aside id="panel"><nav>{['白板','任务','节点',...(studio?['共创']:[])].map((s,i)=><button key={i} className={tab===i?'on':''} onClick={()=>show(i)}>{s}</button>)}</nav>
+ <div className="quick"><a href="#desk">工作室</a>
+ {['白板','任务','节点',...(studio?['共创']:[])].map((s,i)=><a key={s} href="#panel" aria-current={tab===i?'page':undefined} onClick={()=>show(i)}>{s}</a>)}</div>
+ <div className="feed" key={tab}>
+ {tab===3&&studio&&<WorkshopPanel api={api} s={studio} busy={busy} manual={!!data.local?.running} archive={offset=>api('creations?offset='+offset)}
+ download={(id,rev,tag)=>act(async()=>{
+   const a=document.createElement('a')
+   a.download=tag?'dist-v'+rev+'.zip':'project-'+id.slice(0,8)+'-v'+rev+'.zip'
+   a.href=URL.createObjectURL(await api(tag?'build/'+id+'/'+tag:'project/'+id+'/'+rev))
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+ })} send={payload=>act(async()=>{const s=await api('studio',payload);set(old=>({...old,studio:s}))})}/>}
+ {tab===0&&[...data.events].reverse().map(e=><article key={e.seq}>
+ <small>{new Date(e.created*1000).toLocaleTimeString()}　{labels[e.kind]||socialLabels[e.body.action||e.body.stage||e.kind]}　{e.body.id?.slice(0,6)}</small>
+ {e.body.title&&<h3>{e.body.title}</h3>}
+ <b>{e.body.name||name(e.actor)}</b><p>{e.body.text}</p></article>)}
+ {tab===1&&data.tasks.map(t=><article key={t.id}><small>{t.parent&&("分支 · "+t.parent.slice(0,6)+" / ")}{t.id.slice(0,6)}　{labels[t.state]}　{ name(t.assigned)}</small><b>{t.goal}</b>
+ {t.head&&<SharedResult key={t.version} id={t.id} api={api} state={t.state} blocked={t.state==='delivered'&&!!t.blocked}/>}
+ {data.events.filter(e=>e.body.id===t.id&&e.kind==='deliver').map(e=><p key={e.seq}>{name(e.actor)} · {e.body.text}</p>)}
+ {(t.parent?(t.state==='inspect'?['retry']:[]):t.state==='delivered'?(t.blocked?['revise','cancel']:['accept','revise']):t.state==='inspect'?['retry','cancel']:['cancelled','accepted'].includes(t.state)?[]:['cancel']).map(action=><button key={action} disabled={busy} onClick={()=>act(async()=>{
+ if(['retry','cancel'].includes(action)&&!confirm('已核对原任务结果？已启动的官方调用可能仍在运行。'))return
+ const feedback=action==='revise'?prompt('返工意见（可选）'):'';if(feedback===null)return
+ await api('work/'+t.id,{version:t.version,action,feedback})})}>{labels[action]}</button>)}</article>)}
+ {tab===2&&<><article><b>连接节点</b><p>在可信设备启动 worker 后输入一次性配对码。配对码 5 分钟内有效。</p>
+ <select aria-label="配对及重连权限" value={grant} onChange={e=>permit(Number(e.target.value))}>{grants.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+ <button disabled={grant>=8} onClick={()=>act(async()=>{const n=prompt('设备名称');if(n)pair((await api('codes',{name:n,rights:grant})).code)})}>生成配对码</button>
+ <button disabled={![1,3,9,27].includes(grant)||busy} onClick={()=>act(async()=>{const n=prompt('手机显示名');if(n)pair((await api('codes',{name:n,rights:grant,mobile:true})).code)})}>生成手机配对码</button>
+ <small>手机默认仅可查看白板。选择任务权限会公开本世界任务及交付内容，派单权限还可触发已授权节点的官方调用。使用同一 HTTPS 地址，选择「使用手机配对码」，输入世界名和配对码。最长 8 小时。</small>
+ {code&&<div className="pair-secret"><p>{code}</p><button onClick={()=>pair('')}>隐藏配对码</button></div>}</article>
+ {data.devices.map(d=><article key={d.id}><b>{d.name}</b><p>{d.active===1?'已配对':'已撤销'}</p>{!d.mobile&&d.active===-1&&d.name!=='本机 CLI'&&data.members.some(m=>m.device===d.id)&&<>
+ <p>{data.members.filter(m=>m.device===d.id).map(m=>m.name+'='+m.client).join(' · ')}</p>
+ <button disabled={busy||grant>=8} onClick={()=>act(async()=>{
+ if(confirm('沿用原成员身份，授予「'+grants.find(([v])=>v===grant)?.[1]+'」？使用新的设备配置目录，旧凭据不会恢复。'))
+ pair((await api('rejoin/'+d.id,{rights:grant})).code)
+ })}>生成重连码</button></>}{d.active===1&&<select disabled={busy} aria-label={d.name+'权限'} value={d.rights} onChange={e=>{
+ const rights=Number(e.target.value)
+ if(confirm('修改该设备权限？关闭任务权限将中止任务交接并转为待核查。'))act(()=>api('access/'+d.id,{rights,revision:d.revision}))
+ }}>{grants.filter(([v])=>d.mobile?v<4||v>=8:v<8).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>)}</>}
+ {((tab===0&&!data.events.length)||(tab===1&&!data.tasks.length))&&<article>暂无记录</article>}</div></aside></main></>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

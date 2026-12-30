@@ -53,6 +53,12 @@ def command(entry,mode):
     return ["python.exe","-B","-X","utf8","-c",code,entry]
 
 
+def _redact_paths(text,*roots):
+    for root in roots:
+        text=text.replace(str(root),"<tmp>").replace(root.as_posix(),"<tmp>")
+    return text
+
+
 def execute(sources,entry,abort=lambda:False,*,mode="script",deps=(),products=None,_tools=None,_native=False,_cmake=None):
     start=time.monotonic()
     with tempfile.TemporaryDirectory(prefix="relay-run-") as tmp:
@@ -121,7 +127,7 @@ def execute(sources,entry,abort=lambda:False,*,mode="script",deps=(),products=No
             from engineering import collect
             products.update(collect(work/"dist"))
         encoding="mbcs" if _tools and not _cmake else "utf8"
-        return dict(entry=entry,code=proc.returncode,output=output.decode(encoding,"replace").replace(tmp,"<tmp>").replace(root.as_posix(),"<tmp>"),
+        return dict(entry=entry,code=proc.returncode,output=_redact_paths(output.decode(encoding,"replace"),root,Path(tmp)),
                     seconds=round(time.monotonic()-start,1))
 
 

@@ -14,6 +14,16 @@ from initiative import Studio,brief,assignment
 from office_store import Board,Conflict,Denied
 
 
+class RuntimePaths(TestCase):
+    def test_temp_aliases_are_redacted(self):
+        from pathlib import PureWindowsPath
+        from isolated_run import _redact_paths
+        roots=[PureWindowsPath("C:/Users",user,"Temp/relay-run-123") for user in ("RUNNER~1","runneradmin")]
+        for root in roots:
+            for name in (str(root),root.as_posix()):
+                self.assertEqual(_redact_paths(name+"/work",*roots),"<tmp>/work")
+
+
 class Engineering(TestCase):
     def setUp(self):
         temp=TemporaryDirectory()

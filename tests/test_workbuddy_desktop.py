@@ -39,7 +39,7 @@ class DesktopBridgeTests(unittest.TestCase):
         before = os.getenv("CODEBUDDY_CONFIG_DIR")
         self.assertEqual(clients.workbuddy_env("desktop")["CODEBUDDY_CONFIG_DIR"],str(self.base.resolve()))
         self.assertEqual(os.getenv("CODEBUDDY_CONFIG_DIR"),before)
-        self.assertEqual(clients.verify_workbuddy(self.cfg),self.file)
+        self.assertEqual(clients.verify_workbuddy(self.cfg),self.file.resolve(strict=True))
 
     def test_stop_conditions(self):
         for tail in [[],[dict(self.terminal,stopReason="cancelled")],[self.user],

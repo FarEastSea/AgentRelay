@@ -126,7 +126,7 @@ class ReliabilityTests(unittest.TestCase):
             f = root/(sid+".jsonl")
             f.write_text('{}\n'+json.dumps(dict(sessionId=sid,cwd=tmp))+'\n',"utf8")
             cfg = dict(workbuddy_id=sid,project=tmp)
-            self.assertEqual(clients.verify_workbuddy(cfg),f)
+            self.assertEqual(clients.verify_workbuddy(cfg),f.resolve(strict=True))
             with f.open("a") as stream:
                 stream.write("{}\n")
             with self.assertRaisesRegex(ValueError,"externally"):

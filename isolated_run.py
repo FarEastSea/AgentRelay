@@ -56,7 +56,8 @@ def command(entry,mode):
 def execute(sources,entry,abort=lambda:False,*,mode="script",deps=(),products=None,_tools=None,_native=False,_cmake=None):
     start=time.monotonic()
     with tempfile.TemporaryDirectory(prefix="relay-run-") as tmp:
-        root=Path(tmp)
+        # Windows TEMP may contain an 8.3 alias. Compare canonical paths on both sides.
+        root=Path(tmp).resolve(strict=True)
         args=_tools or command(entry,mode)
         archive="runtime.zip" if args[0]=="python.exe" else "node-runtime.zip"
         if _tools is None:

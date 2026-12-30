@@ -27,8 +27,11 @@ async def check_bridge(exe,folder):
 def check(root):
     exe=Path("artifacts", "lab","AgentRelayOffice.exe").resolve()
     if "--runtime" in sys.argv:
-        subprocess.run([exe,"check-runtime"],cwd=root,check=True,timeout=65,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+        result=subprocess.run([exe,"check-runtime"],cwd=root,timeout=65,
+                              stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+        print(result.stdout.decode("utf-8",errors="replace"),flush=True)
+        result.check_returncode()
     if "--commons" in sys.argv:
         from office_store import Board
         from initiative import Studio

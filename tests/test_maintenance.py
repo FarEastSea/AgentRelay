@@ -95,6 +95,32 @@ class TestMaintenance(unittest.TestCase):
                     mock_run.return_value.stdout = "ok-cli\n"
                     self.assertEqual(team.run_assignment(".", agent, "ping"), "ok-cli")
                     self.assertEqual(mock_run.call_args.args[0], ["echo-cli", "--flag"])
+            with patch.dict(os.environ, {agent.upper() + "_CMD": json.dumps(["echo-cli"]), agent.upper() + "_FULL_RUNTIME": "1"}, clear=False):
+                with patch("team.subprocess.run") as mock_run:
+                    mock_run.return_value.stdout = "ok-full\n"
+                    self.assertEqual(team.run_assignment(".", agent, "ping"), "ok-full")
+                    self.assertEqual(mock_run.call_args.kwargs["input"], "ping")
+
+    def test_github_release_manifest_parse(self):
+        sha = "a" * 64
+        sample = {
+            "tag_name": "v0.1.0",
+            "body": "Release notes",
+            "assets": [
+                {
+                    "name": "AgentRelaySetup.exe",
+                    "browser_download_url": "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0/AgentRelaySetup.exe",
+                    "digest": "sha256:" + sha,
+                    "size": 12345,
+                }
+            ],
+        }
+        latest, notes, url, actual_sha, size = app_maintenance._parse_manifest(sample)
+        self.assertEqual(latest, "v0.1.0")
+        self.assertEqual(notes, "Release notes")
+        self.assertEqual(actual_sha, sha)
+        self.assertEqual(size, 12345)
+        self.assertTrue(url.endswith("AgentRelaySetup.exe"))
 
 
 if __name__ == "__main__":

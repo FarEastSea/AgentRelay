@@ -174,6 +174,10 @@ def purge_data(data_dir, mode="cache"):
     if updates.is_dir() and not updates.is_symlink():
         freed+=_dir_size(updates)
         shutil.rmtree(updates,ignore_errors=True)
+    win_profile=root/"window-profile"
+    if win_profile.is_dir() and not win_profile.is_symlink():
+        freed+=_dir_size(win_profile)
+        shutil.rmtree(win_profile,ignore_errors=True)
     return {"freed_bytes":freed,"removed":False}
 
 

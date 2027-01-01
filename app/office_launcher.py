@@ -1,12 +1,49 @@
-"""Portable preview: open local browser only when launched explicitly."""
+"""Portable preview: launch standalone desktop app window on Windows, or browser fallback."""
 import json
+import os
 import secrets
+import shutil
 import socket
+import subprocess
 import threading
 import webbrowser
 from pathlib import Path
 import uvicorn
 from office import Board,create_app,write_private
+
+
+def _open_desktop_window(address, folder, server):
+    """Prefer a frameless standalone app window (Edge/Chrome --app) over a browser tab."""
+    if os.name == "nt" and os.getenv("AGENTRELAY_OPEN_BROWSER") != "1":
+        candidates = [
+            Path(os.getenv("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe",
+            Path(os.getenv("ProgramFiles", "C:/Program Files")) / "Microsoft/Edge/Application/msedge.exe",
+            shutil.which("msedge.exe"),
+            shutil.which("chrome.exe"),
+        ]
+        exe = next((str(p) for p in candidates if p and Path(p).is_file()), None)
+        if exe:
+            profile = folder / "window-profile"
+            profile.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                exe,
+                f"--app={address}",
+                "--window-size=1360,860",
+                f"--user-data-dir={profile}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-features=TranslateUI",
+            ]
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                proc.wait()
+                # Shut down the local server cleanly when the standalone window closes.
+                server.should_exit = True
+                return
+            except OSError:
+                pass
+    webbrowser.open(address)
+
 
 def start(folder=None,port=8765,world="default"):
     folder=folder or Path.home()/".agentrelay-office"
@@ -28,8 +65,8 @@ def start(folder=None,port=8765,world="default"):
                 return
             threading.Event().wait(.2)
         print("Owner token (keep private):",secret,flush=True)
-        print("Local preview:",address,"   Ctrl+C to stop",flush=True)
-        webbrowser.open(address)
+        print("Local preview:",address,"   Close app window or press Ctrl+C to stop",flush=True)
+        _open_desktop_window(address,folder,server)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",port))
         threading.Thread(target=open_panel,daemon=True).start()

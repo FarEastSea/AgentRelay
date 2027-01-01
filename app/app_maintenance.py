@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_META = {"version": "0.1.0-alpha.1", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases/latest"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
 _LOCK = threading.Lock()
@@ -77,15 +78,15 @@ def _allowed_url(url):
 def update_status(local):
     meta = load_version()
     mode = deployment_mode(local)
-    feed = os.environ.get("AGENTRELAY_UPDATE_URL", "").strip()
+    feed = os.environ.get("AGENTRELAY_UPDATE_URL", "").strip() or DEFAULT_UPDATE_FEED
     supported = mode != "docker"
     with _LOCK:
         cached = _UPDATE_CACHE["result"] if _UPDATE_CACHE["feed"] == feed else None
     reason = ""
     if not supported:
         reason = "当前为 Docker / 服务端部署，请通过镜像或部署工具更新。"
-    elif not feed:
-        reason = "未配置更新源（AGENTRELAY_UPDATE_URL），保持离线安全模式。"
+    elif not _allowed_url(feed):
+        reason = "更新源地址无效。"
     return {
         **meta,
         "mode": mode,
@@ -102,32 +103,58 @@ def update_status(local):
     }
 
 
-def check_update(local, feed_url=None):
-    status = update_status(local)
-    if not status["update_supported"]:
-        return status
-    url = (feed_url or os.environ.get("AGENTRELAY_UPDATE_URL", "")).strip()
-    if not url:
-        return status
-    if not _allowed_url(url):
-        raise ValueError("更新源必须为 HTTPS（或本机回环调试地址）")
-    import httpx
-    with httpx.Client(trust_env=False, timeout=10, follow_redirects=False) as client:
-        response = client.get(url)
-        response.raise_for_status()
-        raw = response.content
-    if len(raw) > 256 * 1024:
-        raise ValueError("更新清单超出安全大小限制")
-    manifest = json.loads(raw.decode("utf-8"))
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("version"), str):
+def _parse_manifest(manifest):
+    # Support both GitHub Releases API JSON and custom AgentRelay manifest JSON.
+    if "tag_name" in manifest and isinstance(manifest.get("tag_name"), str):
+        latest = manifest["tag_name"].strip()[:40]
+        notes = str(manifest.get("body") or "")[:2000]
+        dl_url = ""
+        sha = ""
+        size = 0
+        for asset in manifest.get("assets") or []:
+            if isinstance(asset, dict) and asset.get("name") == "AgentRelaySetup.exe":
+                dl_url = str(asset.get("browser_download_url", ""))
+                digest = str(asset.get("digest") or "")
+                sha = digest.removeprefix("sha256:").lower().strip()
+                size = asset.get("size", 0)
+                break
+        return latest, notes, dl_url, sha, size
+    if not isinstance(manifest.get("version"), str):
         raise ValueError("更新清单格式无效")
     latest = manifest["version"].strip()[:40]
     notes = str(manifest.get("notes", ""))[:2000]
     assets = manifest.get("assets") if isinstance(manifest.get("assets"), dict) else {}
     win_asset = assets.get("windows-x64") if isinstance(assets.get("windows-x64"), dict) else {}
-    dl_url = str(win_asset.get("url", ""))
-    sha = str(win_asset.get("sha256", "")).lower().strip()
-    size = win_asset.get("size", 0)
+    return (
+        latest,
+        notes,
+        str(win_asset.get("url", "")),
+        str(win_asset.get("sha256", "")).lower().strip(),
+        win_asset.get("size", 0),
+    )
+
+
+def check_update(local, feed_url=None):
+    status = update_status(local)
+    if not status["update_supported"]:
+        return status
+    url = (feed_url or os.environ.get("AGENTRELAY_UPDATE_URL", "") or DEFAULT_UPDATE_FEED).strip()
+    if not url:
+        return status
+    if not _allowed_url(url):
+        raise ValueError("更新源必须为 HTTPS（或本机回环调试地址）")
+    import httpx
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "AgentRelay-Office"}
+    with httpx.Client(trust_env=False, timeout=10, follow_redirects=False, headers=headers) as client:
+        response = client.get(url)
+        response.raise_for_status()
+        raw = response.content
+    if len(raw) > 512 * 1024:
+        raise ValueError("更新清单超出安全大小限制")
+    manifest = json.loads(raw.decode("utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("更新清单格式无效")
+    latest, notes, dl_url, sha, size = _parse_manifest(manifest)
     if dl_url and (not _allowed_url(dl_url) or not re.fullmatch(r"[0-9a-f]{64}", sha)):
         dl_url = ""
         sha = ""

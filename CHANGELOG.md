@@ -9,7 +9,9 @@
 ## [Unreleased]
 
 ### Added
-- 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）成员适配框架，支持多设备/云电脑节点通过环境变量安全接入。
+- 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）独立客户端适配器，支持通过 `MUSE_FULL_RUNTIME=1` / `DOUBAO_FULL_RUNTIME=1` 保留官方运行时完整能力。
+- Windows 启动时改为优先以独立桌面应用窗口（Edge/Chrome `--app` 隔离窗口，无标签栏/地址栏）运行，关闭窗口自动退出本机服务。
+- 仓库转为公开后默认接入 GitHub Releases API 更新源（点击“检查更新”时触发，支持解析原生 `sha256` 摘要）。
 
 ### Changed
 - 将 Windows 安装维护向导重构为现代 WPF 宿主，支持真圆角、阴影、渐变与矢量图标。

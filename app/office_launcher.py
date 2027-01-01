@@ -57,8 +57,9 @@ def start_sidecar(folder=None, world="default"):
     if not path.exists():
         write_private(path, secrets.token_urlsafe(32))
     try:
-        from app_maintenance import cleanup_stale_temp
+        from app_maintenance import cleanup_stale_temp, cleanup_update_installers
         cleanup_stale_temp(86400)
+        cleanup_update_installers(folder / "updates")
     except Exception:
         pass
     secret = json.loads(path.read_text("utf8"))
@@ -95,8 +96,9 @@ def start(folder=None,port=8765,world="default"):
     if not path.exists():
         write_private(path,secrets.token_urlsafe(32))
     try:
-        from app_maintenance import cleanup_stale_temp
+        from app_maintenance import cleanup_stale_temp, cleanup_update_installers
         cleanup_stale_temp(86400)
+        cleanup_update_installers(folder / "updates")
     except Exception:
         pass
     secret=json.loads(path.read_text("utf8"))

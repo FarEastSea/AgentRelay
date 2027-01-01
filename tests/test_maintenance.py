@@ -246,11 +246,37 @@ class TestMaintenance(unittest.TestCase):
             board.remove_member(mid=next(m["id"] for m in board.snapshot()["members"] if m["name"] == "Muse"))
             self.assertNotIn("Muse", board.list_device_members(tok2))
 
+            # Device can pair with empty members first, then attach agents later.
+            code3 = board.pair_code("empty-first", rights=7)
+            tok3 = board.pair(code3, {})
+            self.assertEqual(board.list_device_members(tok3), {})
+            attached = board.sync_device_members(tok3, {"Muse": "muse"})
+            self.assertEqual(attached, {"Muse": "muse"})
+
+            # Active device cannot be deleted; revoked device can be cleanly removed.
+            with self.assertRaises(Conflict):
+                board.delete_device(dev1_id)
+            board.revoke(dev1_id)
+            board.delete_device(dev1_id)
+            self.assertFalse(any(d["id"] == dev1_id for d in board.snapshot()["devices"]))
+            self.assertFalse(any(m["device"] == dev1_id for m in board.snapshot()["members"]))
+
     def test_update_channels_prefix(self):
         raw = "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.4/setup.exe"
         self.assertEqual(app_maintenance._apply_channel(raw, "github"), raw)
         self.assertTrue(app_maintenance._apply_channel(raw, "ghfast").startswith("https://ghfast.top/https://github.com/"))
         self.assertTrue(any(c["id"] == "auto" for c in app_maintenance.list_update_channels()))
+
+    def test_cleanup_update_installers_on_startup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            upd = Path(tmp) / "updates"
+            upd.mkdir()
+            (upd / "AgentRelaySetup-update-1234567890ab.exe").write_bytes(b"a" * 512)
+            (upd / ".update-partial.part").write_bytes(b"b" * 128)
+            removed, freed = app_maintenance.cleanup_update_installers(upd)
+            self.assertEqual(removed, 2)
+            self.assertEqual(freed, 640)
+            self.assertEqual(list(upd.iterdir()), [])
 
     def test_inherit_client_auth_flags(self):
         import clients

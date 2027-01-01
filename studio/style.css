@@ -395,7 +395,7 @@ header.hud-top button:hover:not(:disabled) { color: var(--text); border-color: v
     padding: 8px 14px;
   }
   .workspace-shell.hud-active .members { display: flex; flex-direction: column; gap: 6px; }
-  .workspace-shell.hud-active .members button { width: 100%; }
+  .workspace-shell.hud-active .members > button { width: 100%; }
 }
 
 /* Stacked Fallback (3D Collapsed or Mobile) */
@@ -423,7 +423,7 @@ header.hud-top button:hover:not(:disabled) { color: var(--text); border-color: v
 
 /* Members */
 .members { display: flex; flex-wrap: wrap; gap: 6px; }
-.members button {
+.members > button {
   background: var(--surface);
   text-align: left;
   border: 1px solid var(--border);
@@ -434,8 +434,8 @@ header.hud-top button:hover:not(:disabled) { color: var(--text); border-color: v
   overflow-wrap: anywhere;
   box-shadow: var(--shadow-sm);
 }
-.members button:hover { border-color: var(--accent); transform: translateY(-1px); }
-.members button.selected {
+.members > button:hover { border-color: var(--accent); transform: translateY(-1px); }
+.members > button.selected {
   border-color: var(--accent);
   background: var(--accent-soft);
   box-shadow: 0 0 0 2px var(--accent-ring);
@@ -519,7 +519,7 @@ article button { margin: 5px 6px 0 0; font-size: 12px; padding: 5px 10px; }
 .clock select { padding: 3px 8px; font-size: 12px; }
 .local { margin-top: 8px; font-size: 12px; padding: 9px 10px; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--r-md); }
 .local label { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
-.local button { width: 100%; background: var(--accent); color: #fff; border: 0; padding: 7px; font-size: 12.5px; }
+.local > button { width: 100%; background: var(--accent); color: #fff; border: 0; padding: 7px; font-size: 12.5px; }
 .client-auth { width: 100%; margin: 2px 0; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface-solid); }
 .client-auth summary { cursor: pointer; font-size: 11.5px; font-weight: 500; color: var(--text-secondary); user-select: none; }
 .client-auth-list { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 7px 0 5px; }
@@ -781,20 +781,31 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 .remote-check { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); margin: 6px 0; }
 .remote-status { display: block; font-size: 11.5px; color: var(--accent); margin: 4px 0; }
 .member-row {
-  display: flex; flex-direction: column; gap: 6px; padding: 6px;
+  display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 7px;
   border-radius: var(--r-md); border: 1px solid var(--border);
   background: var(--surface-subtle); transition: border-color .15s, background .15s;
 }
 .member-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+.member-head-line { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
 .member-row .member-main {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; flex: 1;
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
   border: 0; background: transparent; padding: 2px; text-align: left; box-shadow: none;
+  color: var(--text-primary);
 }
-.member-head-line { display: flex; align-items: center; gap: 4px; width: 100%; }
+.member-row .member-main div {
+  flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px;
+  font-size: 13px; font-weight: 500; line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.member-row .member-main small {
+  display: block; font-size: 11px; font-weight: 400; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .member-del {
-  flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1;
+  flex: 0 0 24px; width: 24px; height: 24px; padding: 0; line-height: 1;
+  display: inline-grid; place-items: center;
   border-radius: var(--r-sm); border: 1px solid transparent; background: transparent;
-  color: var(--text-tertiary); font-size: 14px;
+  color: var(--text-tertiary); font-size: 15px; box-shadow: none;
 }
 .member-del:hover { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 .pill-removable { display: inline-flex; align-items: center; gap: 4px; padding-right: 3px !important; }
@@ -877,8 +888,8 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 .segmented { display: flex; gap: 4px; background: var(--surface-subtle); padding: 4px; border-radius: var(--r-md); margin-bottom: 14px; border: 1px solid var(--border); }
 .segmented button { flex: 1; background: transparent; border: 0; font-size: 12.5px; padding: 7px; color: var(--text-muted); }
 .segmented button.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-sm); }
-.modal-body { display: grid; gap: 12px; overflow-y: auto; min-height: 0; padding-right: 4px; }
-.modal-notes { white-space: pre-wrap; line-height: 1.55; max-height: 280px; overflow-y: auto; margin: 6px 0; font-size: 12.5px; }
+.modal-body { display: grid; gap: 12px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding-right: 4px; }
+.modal-notes { white-space: pre-wrap; line-height: 1.55; margin: 6px 0; font-size: 12.5px; }
 .progress-wrap { display: grid; gap: 5px; }
 .progress-track { height: 7px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--border); overflow: hidden; }
 .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width .2s ease; }
@@ -917,8 +928,8 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
   .worlds select { flex: 1; min-width: 80px; }
   .pill-label { display: none; }
   .room canvas { height: clamp(220px, 36dvh, 320px); touch-action: pan-y; }
-  .members { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-  .members button { min-width: 0; }
+  .members { display: flex; flex-direction: column; gap: 7px; }
+  .members > button { min-width: 0; }
   aside#panel { margin-top: 14px; }
   .feed { max-height: none; overflow: visible; }
   input, select, textarea { font-size: 16px; }
@@ -940,7 +951,7 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 }
 
 @media (max-width: 375px) {
-  .members button { gap: 6px; padding: 6px; }
+  .members > button { gap: 6px; padding: 6px; }
   .members i { width: 24px; height: 24px; }
   .layout { padding: 10px; }
 }

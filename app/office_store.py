@@ -328,6 +328,30 @@ class Board:
                         (SELECT id FROM members WHERE device=?)""",(did,))
             event(db,"revoked",did,{})
 
+    def delete_device(self, did):
+        with self.tx() as db:
+            row = db.execute("SELECT name,active FROM devices WHERE id=?", (did,)).fetchone()
+            if not row:
+                raise Denied()
+            if row["active"] != -1:
+                raise Conflict("请先撤销该设备后再删除记录")
+            mids = [r[0] for r in db.execute("SELECT id FROM members WHERE device=?", (did,)).fetchall()]
+            if mids:
+                marks = ",".join("?" for _ in mids)
+                db.execute(
+                    f"UPDATE work SET state='inspect',lease=NULL,until=NULL,version=version+1 "
+                    f"WHERE state IN ('open','running') AND assigned IN ({marks})",
+                    tuple(mids),
+                )
+                db.execute(f"DELETE FROM agent_modes WHERE member IN ({marks})", tuple(mids))
+            db.execute("DELETE FROM members WHERE device=?", (did,))
+            db.execute("DELETE FROM rejoin WHERE device=?", (did,))
+            db.execute("DELETE FROM access_log WHERE device=?", (did,))
+            db.execute("DELETE FROM companions WHERE device=?", (did,))
+            db.execute("DELETE FROM devices WHERE id=?", (did,))
+            event(db, "device_deleted", "owner", {"id": did, "name": row["name"]})
+        return {"ok": True}
+
     def mobile_rights(self,token):
         with self.tx() as db:
             did=self.device(db,token,1)

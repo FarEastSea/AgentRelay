@@ -53,6 +53,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     app_version=load_version()["version"]
     spaces=spaces or Workspaces(board.path.parent)
     hub=Hub(board,local,spaces) if world=="default" else None
+    app_state_board=board
 
     @asynccontextmanager
     async def lifespan(app):
@@ -64,6 +65,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 yield
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None,lifespan=lifespan)
+    app.state.board=app_state_board
 
     if hub:
         app.add_middleware(Dispatch,hub=hub)
@@ -141,9 +143,9 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
 
     class RemotePair(Body):
         url:str=Field(min_length=8,max_length=512)
-        world:str=Field(default="default",pattern="^[a-z][a-z0-9_-]{0,39}$")
+        world:str=Field(default="default",max_length=64)
         code:str=Field(min_length=6,max_length=128)
-        members:dict[str,str]
+        members:dict[str,str]=Field(default_factory=dict)
 
     class RemoteStart(Body):
         projects:bool=False
@@ -180,15 +182,18 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         remote_state={"running":False,"done":0,"projects":False,"reason":""}
 
         def remote_summary():
-            info={"paired":False,"url":"","world":"default","members":{}}
+            info={"paired":False,"url":"","world":"default","worlds":[],"members":{}}
             if remote_profile.is_file():
                 try:
                     raw=json.loads(remote_profile.read_text("utf8"))
-                    if isinstance(raw,dict) and raw.get("url") and raw.get("members"):
+                    if isinstance(raw,dict) and raw.get("url") and isinstance(raw.get("members"),dict):
+                        w=str(raw.get("remote_world","default"))
+                        ws=raw.get("worlds") if isinstance(raw.get("worlds"),list) and raw.get("worlds") else [w]
                         info={
                             "paired":True,
                             "url":str(raw["url"]),
-                            "world":str(raw.get("remote_world","default")),
+                            "world":w,
+                            "worlds":[str(x) for x in ws],
                             "members":dict(raw["members"]),
                         }
                 except (OSError,ValueError):
@@ -499,8 +504,13 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                             confirmed=resp.json().get("members")
                             if isinstance(confirmed,dict):
                                 raw["members"]=confirmed
-                                write_private(remote_profile,raw)
                                 remote_state["reason"]=""
+                        wresp=client.get("/api/device/worlds")
+                        if wresp.status_code==200:
+                            wlist=wresp.json().get("worlds")
+                            if isinstance(wlist,list) and wlist:
+                                raw["worlds"]=wlist
+                        write_private(remote_profile,raw)
                 except Exception:
                     pass
             return remote_summary()
@@ -517,23 +527,26 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     endpoint.hostname in ("127.0.0.1","localhost","::1"))) or endpoint.username is not None or endpoint.path or endpoint.query or endpoint.fragment or not endpoint.hostname:
                 raise HTTPException(422,"远端地址必须为纯 HTTPS 源（如 https://relay.example.com），不能含路径")
             cleaned={str(k).strip():str(v).strip() for k,v in data.members.items() if str(k).strip()}
-            if not cleaned or any(len(k)>48 or v not in CLIENTS for k,v in cleaned.items()):
-                raise HTTPException(422,"请填写至少一个有效成员名称与客户端类型")
-            headers={"X-AgentRelay-World":data.world} if data.world!="default" else {}
+            if any(len(k)>48 or v not in CLIENTS for k,v in cleaned.items()):
+                raise HTTPException(422,"成员名称或客户端类型无效")
+            # Pair first without guessing world: server auto-matches the code's world.
             try:
-                with httpx.Client(base_url=url,trust_env=False,timeout=15,headers=headers) as client:
+                with httpx.Client(base_url=url,trust_env=False,timeout=15) as client:
                     resp=client.post("/api/pair",json={"code":data.code.strip(),"members":cleaned})
                     if resp.status_code==403:
                         raise HTTPException(403,"配对码无效或已过期（5 分钟内有效且只能使用一次）")
                     if resp.status_code==404:
-                        raise HTTPException(404,"未找到该世界或协调中心地址有误")
+                        raise HTTPException(404,"未找到配对接口，请检查协调中心地址")
                     resp.raise_for_status()
-                    token=resp.json()["token"]
+                    body=resp.json()
+                    token=body["token"]
+                    matched_world=str(body.get("world") or "default")
+                    world_list=body.get("worlds") if isinstance(body.get("worlds"),list) and body.get("worlds") else [matched_world]
             except HTTPException:
                 raise
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心，请检查网络或地址")
-            write_private(remote_profile,dict(token=token,url=url,members=cleaned,remote_world=data.world))
+            write_private(remote_profile,dict(token=token,url=url,members=cleaned,remote_world=matched_world,worlds=world_list))
             remote_state.update(running=False,done=0,projects=False,reason="")
             return remote_summary()
 
@@ -542,6 +555,9 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             with gate:
                 if not remote_profile.is_file():
                     raise Conflict("请先配对远端协调中心")
+                raw=json.loads(remote_profile.read_text("utf8"))
+                if not raw.get("members"):
+                    raise Conflict("请先在下方添加至少一个本机 Agent 后再启动接单")
                 if remote_state["running"]:
                     raise Conflict("远端接单已在运行中")
                 remote_stop.clear()
@@ -706,6 +722,10 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         board.revoke(did)
         return {"ok":True}
 
+    @app.post("/api/devices/{did}/delete",dependencies=[Depends(admin)])
+    def delete_device_admin(did:str):
+        return board.delete_device(did)
+
     @app.post("/api/members/{mid}/mode",dependencies=[Depends(admin)])
     def set_member_mode(mid:str,data:MemberMode):
         return board.set_member_mode(mid,data.mode)
@@ -722,6 +742,14 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     @app.get("/api/device/members")
     def device_members_get(token=Depends(bearer)):
         return {"members":board.list_device_members(token)}
+
+    @app.get("/api/device/worlds")
+    def device_worlds_get(token=Depends(bearer)):
+        with board.tx() as db:
+            board.device(db,token,0)
+        if hub:
+            return {"world":world,"worlds":["default",*sorted(k.decode() for k in hub.children)]}
+        return {"world":world,"worlds":[world]}
 
     @app.post("/api/device/members")
     def device_members(data:DeviceMembers,token=Depends(bearer)):
@@ -897,7 +925,22 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     def pair(data:Pair):
         if any(len(n)>48 or n!=n.strip() for n in data.members):
             raise HTTPException(422)
-        return {"token":board.pair(data.code,data.members)}
+        world_list=["default",*sorted(k.decode() for k in hub.children)] if hub else [world]
+        try:
+            token=board.pair(data.code,data.members)
+            return {"token":token,"world":world,"worlds":world_list}
+        except Denied:
+            if hub:
+                for key,(child_app,_) in list(hub.children.items()):
+                    child_board=getattr(getattr(child_app,"state",None),"board",None)
+                    if child_board is None:
+                        continue
+                    try:
+                        token=child_board.pair(data.code,data.members)
+                        return {"token":token,"world":key.decode(),"worlds":world_list}
+                    except Denied:
+                        continue
+            raise
 
     @app.post("/api/claim")
     async def claim(token=Depends(bearer),idempotency_key:str|None=Header(None,min_length=16,max_length=80),

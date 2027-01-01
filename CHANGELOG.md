@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.6] - 2027-01-01
+
+### Added
+- 新增服务端 `/api/pair` 自动跨世界匹配配对码并返回所属世界与世界列表，以及 `/api/device/worlds` 鉴权接口。
+- 已撤销设备新增「删除记录」按钮（`/api/devices/{did}/delete`），可彻底清理旧配对记录与名下成员（保留历史任务与白板审计记录）。
+- 启动时自动清理 `updates/` 中已下载完成的更新安装包与残留 `.part` 文件（`cleanup_update_installers`）。
+
+### Changed
+- 重构桌面端配对流程：未配对前仅需填协调中心地址与配对码一键完成鉴权配对；配对成功后自动加载世界列表并在下方点选或自定义增删本机 Agent。
+- 顶栏与配对弹窗统一显示「默认世界 (default)」，并透传后端具体校验错误信息。
+
+### Fixed
+- 修复 `style.css` 中 `.members button` / `.local button` 广域选择器误匹配导致桌面端与服务端成员卡片文字竖排及删除按钮畸变的问题。
+- 移除更新弹窗内嵌滚动条，统一由弹窗主体单层平滑滚轮滚动（`overscroll-behavior: contain`）。
+
 ## [0.1.0-alpha.5] - 2027-01-01
 
 ### Added

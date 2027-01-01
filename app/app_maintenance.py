@@ -12,7 +12,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.5", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_META = {"version": "0.1.0-alpha.6", "channel": "alpha", "build": "2027.01.01"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
@@ -419,6 +419,30 @@ def _dir_size(path):
             except OSError:
                 pass
     return total
+
+
+def cleanup_update_installers(updates_dir):
+    """Remove downloaded update installers after upgrade completes so files never accumulate."""
+    with _LOCK:
+        if _DOWNLOAD_STATE["status"] == "downloading":
+            return 0, 0
+    folder = Path(updates_dir)
+    if not folder.is_dir() or folder.is_symlink():
+        return 0, 0
+    removed = 0
+    freed = 0
+    for pattern in ("AgentRelaySetup-update-*.exe", ".update-*.part"):
+        for item in folder.glob(pattern):
+            try:
+                if item.is_symlink() or not item.is_file():
+                    continue
+                size = item.stat().st_size
+                item.unlink()
+                removed += 1
+                freed += size
+            except OSError:
+                continue
+    return removed, freed
 
 
 def stale_temp_files(min_age_seconds=7200):

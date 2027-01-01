@@ -12,7 +12,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.6", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_META = {"version": "0.1.0-alpha.7", "channel": "alpha", "build": "2027.01.02"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
@@ -65,7 +65,7 @@ def _candidate_channels(url, channel="auto"):
         target = _apply_channel(url, ch["id"])
         t0 = time.monotonic()
         try:
-            with httpx.Client(trust_env=False, timeout=3.0, follow_redirects=False) as client:
+            with httpx.Client(trust_env=_trust_env(target), timeout=3.0, follow_redirects=False) as client:
                 resp = client.get(target, headers={"Range": "bytes=0-0"})
                 if resp.status_code in (200, 206, 301, 302, 303, 307, 308):
                     return (time.monotonic() - t0, ch["id"], ch["label"], target)
@@ -130,6 +130,11 @@ def deployment_mode(local):
     if os.name == "nt":
         return "desktop"
     return "web"
+
+
+def _trust_env(url):
+    host = urlsplit(str(url or "")).hostname
+    return host not in (None, "127.0.0.1", "localhost", "::1")
 
 
 def _allowed_url(url):
@@ -255,7 +260,7 @@ def check_update(local, feed_url=None):
         raise ValueError("更新源必须为 HTTPS（或本机回环调试地址）")
     import httpx
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "AgentRelay-Office"}
-    with httpx.Client(trust_env=False, timeout=10, follow_redirects=False, headers=headers) as client:
+    with httpx.Client(trust_env=_trust_env(url), timeout=10, follow_redirects=False, headers=headers) as client:
         response = client.get(url)
         response.raise_for_status()
         raw = response.content
@@ -364,7 +369,7 @@ def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as out:
-            with httpx.Client(trust_env=False, timeout=60, follow_redirects=False) as client:
+            with httpx.Client(trust_env=_trust_env(url), timeout=60, follow_redirects=False) as client:
                 current_url = url
                 for hop in range(_MAX_REDIRECTS + 1):
                     with client.stream("GET", current_url) as resp:

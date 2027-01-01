@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.7] - 2027-01-02
+
+### Fixed
+- 修复 `office.py` 与 `app_maintenance.py` 对外部 HTTPS 地址硬编码 `trust_env=False` 导致忽略系统代理并触发 `[WinError 10054]` 的问题（本机回环地址仍保持直连）。
+
 ## [0.1.0-alpha.6] - 2027-01-01
 
 ### Added

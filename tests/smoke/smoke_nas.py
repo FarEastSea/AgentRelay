@@ -6,6 +6,10 @@ import json
 import tarfile
 from pathlib import Path
 
+import sys
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "packaging") not in sys.path:
+    sys.path.insert(0, str(ROOT / "packaging"))
 from build_nas import MODULES
 
 
@@ -20,7 +24,7 @@ def check(root):
         assert "OFFICE_BIND:-127.0.0.1" in offline and "read_only: true" in offline
         assert "no-new-privileges:true" in offline and "cap_drop: [ALL]" in offline
         sources={f:read(f) for f in MODULES}
-        assert all(Path(f).read_bytes()==d for f,d in sources.items())
+        assert all(((Path(".") if f=="version.json" else Path("app"))/f).read_bytes()==d for f,d in sources.items())
         assert read("nas.sh").startswith(b"#!/bin/sh\n")
         assert not any(p.endswith((".pem",".key",".json",".sqlite3",".exe")) for p in kit.getnames())
     for arch,cpu in [("amd64","x86_64"),("arm64","aarch64")]:

@@ -64,8 +64,8 @@ def main():
                     errors.append(f"Pin action: {action}")
             if "pull_request_target:" in body or "--live" in body:
                 errors.append(f"Unsafe trigger or real account usage: {name}")
-    source = content["compose.office.yaml"].replace("\r\n","\n")
-    expected = source.replace("    build:\n      context: .\n      dockerfile: Dockerfile.office",
+    source = content["packaging/compose.office.yaml"].replace("\r\n","\n")
+    expected = source.replace("    build:\n      context: ..\n      dockerfile: packaging/Dockerfile.office",
                               '    image: "${OFFICE_IMAGE:?Set OFFICE_IMAGE to the published GHCR image digest}"')
     if expected == source or expected != content["deploy/nas/compose.yaml"].replace("\r\n","\n"):
         errors.append("NAS and source Compose runtime settings differ")

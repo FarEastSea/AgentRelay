@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react'
+import {ThemeToggle,type ThemeMode} from './ui'
 
 type Message={seq:number,author:string,text:string,own:boolean}
 type Session={name:string,token:string,expires:number,rights:number}
-export function MobileBoard({close}:{close:()=>void}){
+export function MobileBoard({close,themeMode,onCycleTheme}:{close:()=>void,themeMode?:ThemeMode,onCycleTheme?:()=>void}){
  const [world,setWorld]=useState('default'),[code,setCode]=useState('')
  const [session,setSession]=useState<Session>(),[messages,setMessages]=useState<Message[]>([])
  const [text,edit]=useState(''),[busy,lock]=useState(false),[issue,error]=useState('')
@@ -59,9 +60,9 @@ export function MobileBoard({close}:{close:()=>void}){
  <label>世界名称<input autoCapitalize="none" required disabled={busy} value={world} maxLength={40} pattern="[a-z][a-z0-9_\x2d]*" onChange={e=>setWorld(e.target.value)}/></label>
  <label>手机配对码<input type="password" required disabled={busy} autoComplete="off" value={code} onChange={e=>setCode(e.target.value)}/></label>
  <button disabled={busy}>进入白板</button></form>
- <p role="alert">{issue}</p><button onClick={close}>返回所有者登录</button></main>
- return <div className="companion"><header><div><b>{world} · 公开白板</b><small>{connected?(rights===27?'可派单与验收':rights===9?'任务只读':rights===3?'可以留言':'只读'):'连接中断，正在重试'} · {session.name}</small></div>
- <button onClick={async()=>{try{await api('mobile/leave',{});clear();close()}catch{error('暂时无法撤销会话，请重试或由所有者撤销')}}}>退出</button></header>
+ <p role="alert">{issue}</p><button onClick={close}>返回所有者登录</button>{themeMode&&onCycleTheme&&<div className="login-tools"><small>跟随系统光暗主题</small><ThemeToggle mode={themeMode} onCycle={onCycleTheme}/></div>}</main>
+ return <div className="companion"><header className="hud-top"><div><b>{world} · 公开白板</b><small>{connected?(rights===27?'可派单与验收':rights===9?'任务只读':rights===3?'可以留言':'只读'):'连接中断，正在重试'} · {session.name}</small></div>
+ <div className="top-right">{themeMode&&onCycleTheme&&<ThemeToggle mode={themeMode} onCycle={onCycleTheme}/>}<button onClick={async()=>{try{await api('mobile/leave',{});clear();close()}catch{error('暂时无法撤销会话，请重试或由所有者撤销')}}}>退出</button></div></header>
  <main>{!!(rights&8)&&<nav aria-label="随身工作台"><button className={!tasks?'on':''} onClick={()=>showTasks(false)}>白板</button><button className={tasks?'on':''} onClick={()=>showTasks(true)}>任务</button></nav>}
  {tasks&&!!(rights&8)?<MobileTasks key={rights} api={api} writable={!!(rights&16)}/>:<><small>公开圈开启时，使用「@交流圈 」开头可与成员交流，内容会交给官方客户端。显示最近 200 条公开留言 · 本次访问至 {new Date(session.expires*1000).toLocaleString()}</small>
  {issue&&<p role="alert">{issue}</p>}

@@ -113,6 +113,20 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         action: Literal["accept","revise","cancel","retry"]
         version: int
 
+    class StorageCleanup(Body):
+        clear_caches:bool=True
+        clear_temp:bool=True
+        clear_updates:bool=True
+        prune_cancelled_blocks:bool=True
+        vacuum:bool=False
+
+    class UpdateCheck(Body):
+        feed_url:str=Field(default="",max_length=512)
+
+    class UpdateDownload(Body):
+        url:str=Field(min_length=8,max_length=512)
+        sha256:str=Field(min_length=64,max_length=64)
+
     def bearer(authorization: str=Header("")):
         if not authorization.startswith("Bearer ") or len(authorization)<12:
             raise HTTPException(401)
@@ -383,9 +397,11 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 limit=3*1024*1024
             if not size.isdecimal() or len(size)>8 or int(size)>limit:
                 return JSONResponse({},413)
+        from app_maintenance import load_version
         response = await call_next(request)
         response.headers["Cache-Control"]="no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
+        response.headers["X-AgentRelay-Version"]=load_version()["version"]
         response.headers["Content-Security-Policy"]=("default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                                       "img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'")
         return response
@@ -501,9 +517,51 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     @app.get("/api/health")
     def health():
         from contextlib import closing
+        from app_maintenance import load_version, deployment_mode
         with closing(sqlite3.connect(board.path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
             db.execute("SELECT seq FROM events ORDER BY seq DESC LIMIT 1").fetchone()
-        return {"ok":True}
+        return {"ok":True,"version":load_version()["version"],"deployment":deployment_mode(local)}
+
+    @app.get("/api/update/status")
+    def update_info(token=Depends(bearer)):
+        from app_maintenance import update_status
+        if not secrets.compare_digest(token,owner):
+            with board.tx() as db:
+                board.device(db,token)
+        return update_status(local)
+
+    @app.post("/api/update/check",dependencies=[Depends(admin)])
+    def update_check(data:UpdateCheck):
+        from app_maintenance import check_update
+        try:
+            return check_update(local,data.feed_url or None)
+        except Exception as exc:
+            raise HTTPException(400,str(exc))
+
+    @app.post("/api/update/download",dependencies=[Depends(admin)])
+    def update_download(data:UpdateDownload):
+        from app_maintenance import deployment_mode, download_verified_update
+        if deployment_mode(local)!="desktop":
+            raise HTTPException(400,"仅桌面端支持下载安装器")
+        try:
+            return download_verified_update(data.url,data.sha256,board.path.parent/"updates")
+        except Exception as exc:
+            raise HTTPException(400,str(exc))
+
+    @app.get("/api/storage",dependencies=[Depends(admin)])
+    def storage_info():
+        from app_maintenance import storage_report
+        return storage_report(board.path.parent,board)
+
+    @app.post("/api/storage/cleanup",dependencies=[Depends(admin)])
+    def storage_clean(data:StorageCleanup):
+        from app_maintenance import cleanup_storage
+        return cleanup_storage(
+            board.path.parent,board,
+            clear_caches=data.clear_caches,clear_temp=data.clear_temp,
+            clear_updates=data.clear_updates,prune_cancelled_blocks=data.prune_cancelled_blocks,
+            vacuum=data.vacuum
+        )
 
     @app.post("/api/mobile")
     def mobile(data:Mobile):
@@ -583,6 +641,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         return {"ok":True}
 
     dist = Path(__file__).resolve().with_name("studio")/"dist"
+    if not dist.is_dir():
+        dist = Path(__file__).resolve().parents[1]/"studio"/"dist"
     if dist.is_dir():
         app.mount("/",StaticFiles(directory=dist,html=True))
     return app

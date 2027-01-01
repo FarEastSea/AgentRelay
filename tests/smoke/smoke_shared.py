@@ -147,7 +147,7 @@ def parallel_flow(c,root,url,cert,live,exe):
         assert live
         writable=["test_receipt.py","test_modified.py"]
         files={k:"" for k in writable}
-        files["office_install.py"]=Path("office_install.py").read_text("utf8")
+        files["office_install.py"]=Path("app/office_install.py").read_text("utf8")
         files["verify.py"]="import unittest\nsuite=unittest.defaultTestLoader.discover('.')\nassert suite.countTestCases()>=2\nassert unittest.TextTestRunner().run(suite).wasSuccessful()\n"
         files["data.csv"]="1,2\n"*8500000
     key="parallel-project"

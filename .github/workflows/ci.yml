@@ -35,7 +35,7 @@ jobs:
       - name: Build Windows application and setup
         if: github.event_name != 'pull_request'
         shell: pwsh
-        run: ./build_office.ps1
+        run: ./packaging/build_office.ps1
       - name: Check isolated packaged service without model accounts
         if: github.event_name != 'pull_request'
         run: python -B -m tests.smoke.smoke_office_exe --commons --circle --runtime
@@ -80,7 +80,7 @@ jobs:
         working-directory: studio
       - run: npm run check && npm run build
         working-directory: studio
-      - run: bash -n tools/ci-container.sh && sh -n nas.sh
-      - run: docker compose -f compose.office.yaml config -q
-      - run: docker build -f Dockerfile.office -t agentrelay:check .
+      - run: bash -n tools/ci-container.sh && sh -n packaging/nas.sh
+      - run: docker compose -f packaging/compose.office.yaml config -q
+      - run: docker build -f packaging/Dockerfile.office -t agentrelay:check .
       - run: bash tools/ci-container.sh agentrelay:check amd64

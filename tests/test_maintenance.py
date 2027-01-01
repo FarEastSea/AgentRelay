@@ -1,0 +1,79 @@
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import app_maintenance
+import office_install
+from office_store import Board
+
+
+class TestMaintenance(unittest.TestCase):
+    def test_version_compare(self):
+        self.assertTrue(app_maintenance.is_newer("0.2.0", "0.2.0-preview"))
+        self.assertTrue(app_maintenance.is_newer("0.3.0-preview", "0.2.9"))
+        self.assertFalse(app_maintenance.is_newer("0.2.0-preview", "0.2.0-preview"))
+        self.assertFalse(app_maintenance.is_newer("0.1.9", "0.2.0-preview"))
+
+    def test_docker_disables_in_app_update(self):
+        with patch.dict(os.environ, {"AGENTRELAY_DEPLOYMENT": "docker"}):
+            info = app_maintenance.update_status(local=True)
+            self.assertEqual(info["mode"], "docker")
+            self.assertFalse(info["update_supported"])
+            self.assertFalse(info["available"])
+
+    def test_rejects_insecure_update_url(self):
+        with patch.dict(os.environ, {"AGENTRELAY_DEPLOYMENT": ""}):
+            with self.assertRaises(ValueError):
+                app_maintenance.check_update(local=True, feed_url="http://example.com/update.json")
+
+    def test_storage_report_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board = Board(root / "office.sqlite3")
+            cache_file = root / "device.json.blocks.sqlite"
+            cache_file.write_bytes(b"x" * 2048)
+            updates_dir = root / "updates"
+            updates_dir.mkdir()
+            (updates_dir / "AgentRelaySetup-update-abc.exe").write_bytes(b"y" * 1024)
+            with board.tx() as db:
+                db.execute(
+                    "INSERT INTO uploads VALUES(?,?,?,?)",
+                    ("batch1", "h1", b"z" * 128, time.time() - 60),
+                )
+            before = app_maintenance.storage_report(root, board)
+            self.assertGreaterEqual(before["cache_bytes"], 2048)
+            self.assertEqual(before["expired_uploads"], 1)
+            self.assertGreaterEqual(before["update_bytes"], 1024)
+
+            res = app_maintenance.cleanup_storage(
+                root, board, clear_caches=True, clear_temp=False, clear_updates=True, vacuum=True
+            )
+            after = res["report"]
+            self.assertEqual(after["expired_uploads"], 0)
+            self.assertEqual(after["cache_bytes"], 0)
+            self.assertEqual(after["update_bytes"], 0)
+
+    def test_office_install_prune_previous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp).resolve()
+            app = target / office_install.APP
+            old = target / office_install.OLD
+            app.write_bytes(b"new-app")
+            old.write_bytes(b"old-app")
+            manifest = {
+                office_install.APP: office_install.digest(app),
+                office_install.OLD: office_install.digest(old),
+            }
+            (target / office_install.RECEIPT).write_text(json.dumps(manifest), encoding="utf-8")
+            freed = office_install.prune_previous(target)
+            self.assertEqual(freed, len(b"old-app"))
+            self.assertFalse(old.exists())
+            self.assertEqual(set(office_install.verify(target)), {office_install.APP})
+
+
+if __name__ == "__main__":
+    unittest.main()

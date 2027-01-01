@@ -1,0 +1,323 @@
+import React, { useEffect, useState } from 'react'
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+export type ResolvedTheme = 'light' | 'dark'
+
+const THEME_KEY = 'ar-theme'
+
+function readStoredTheme(): ThemeMode {
+  try {
+    const v = localStorage.getItem(THEME_KEY)
+    if (v === 'light' || v === 'dark' || v === 'system') return v
+  } catch {}
+  return 'system'
+}
+
+export function useTheme() {
+  const [mode, setModeState] = useState<ThemeMode>(readStoredTheme)
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches
+  )
+
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches)
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
+
+  const resolved: ResolvedTheme = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolved
+    document.documentElement.dataset.themeMode = mode
+  }, [resolved, mode])
+
+  const setMode = (next: ThemeMode) => {
+    setModeState(next)
+    try {
+      localStorage.setItem(THEME_KEY, next)
+    } catch {}
+  }
+
+  const cycle = () => {
+    setMode(mode === 'system' ? 'light' : mode === 'light' ? 'dark' : 'system')
+  }
+
+  return { mode, resolved, setMode, cycle }
+}
+
+function Svg({ d, size = 15, className = '' }: { d: string; size?: number; className?: string }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  )
+}
+
+export const Icon = {
+  Sun: () => (
+    <Svg d="M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4m11.4-11.4l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+  ),
+  Moon: () => <Svg d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />,
+  Auto: () => <Svg d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18" />,
+  Cube: () => <Svg d="M12 2 3 7v10l9 5 9-5V7l-9-5Zm0 0v10m0 10V12m0 0L3 7m9 5 9-5" />,
+  Users: () => <Svg d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" />,
+  Panel: () => <Svg d="M4 5h16v14H4V5Zm10 0v14" />,
+  Close: () => <Svg d="M18 6 6 18M6 6l12 12" />,
+  Refresh: () => <Svg d="M21 12a9 9 0 1 1-2.6-6.4L21 8m0-5v5h-5" />,
+  Trash: () => <Svg d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" />,
+  Download: () => <Svg d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16" />,
+  Spark: () => <Svg d="m12 3 2 5.5L20 10l-4.5 3.5L17 20l-5-3-5 3 1.5-6.5L4 10l6-1.5L12 3Z" />,
+}
+
+export function ThemeToggle({ mode, onCycle }: { mode: ThemeMode; onCycle: () => void }) {
+  const label = mode === 'system' ? '自动' : mode === 'light' ? '浅色' : '深色'
+  return (
+    <button
+      type="button"
+      className="pill-btn icon-btn"
+      onClick={onCycle}
+      title={`主题：${label}（点击切换）`}
+      aria-label={`切换主题，当前${label}`}
+    >
+      {mode === 'system' ? <Icon.Auto /> : mode === 'light' ? <Icon.Sun /> : <Icon.Moon />}
+      <span className="pill-label">{label}</span>
+    </button>
+  )
+}
+
+export function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes || 0))} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+export type UpdateInfo = {
+  version: string
+  channel: string
+  build?: string
+  mode: string
+  update_supported: boolean
+  feed_configured: boolean
+  reason: string
+  checked_at?: number | null
+  latest?: string | null
+  available: boolean
+  notes?: string
+  download_url?: string
+  sha256?: string
+  size?: number
+}
+
+export type StorageReport = {
+  data_dir: string
+  db_bytes: number
+  wal_bytes: number
+  cache_bytes: number
+  cache_files: number
+  worlds_bytes: number
+  update_bytes: number
+  temp_bytes: number
+  temp_items: number
+  expired_uploads: number
+  cancelled_blocks: number
+  total_bytes: number
+}
+
+export function SystemModal({
+  open,
+  onClose,
+  api,
+  updateInfo,
+  setUpdateInfo,
+  initialTab = 'update',
+}: {
+  open: boolean
+  onClose: () => void
+  api: (path: string, body?: unknown) => Promise<any>
+  updateInfo: UpdateInfo | null
+  setUpdateInfo: (info: UpdateInfo) => void
+  initialTab?: 'update' | 'storage'
+}) {
+  const [tab, setTab] = useState<'update' | 'storage'>(initialTab)
+  const [feed, setFeed] = useState('')
+  const [storage, setStorage] = useState<StorageReport | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [vacuum, setVacuum] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setTab(initialTab)
+    setMsg('')
+    api('update/status').then(setUpdateInfo).catch(() => {})
+    api('storage').then(setStorage).catch(() => {})
+  }, [open, initialTab])
+
+  if (!open) return null
+
+  const runCheck = async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      const next = await api('update/check', { feed_url: feed.trim() })
+      setUpdateInfo(next)
+      setMsg(next.available ? `发现新版本 ${next.latest}` : next.reason || '当前已是最新版本')
+    } catch (e) {
+      setMsg(`检查失败：${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runDownload = async () => {
+    if (!updateInfo?.download_url || !updateInfo.sha256) return
+    setBusy(true)
+    setMsg('')
+    try {
+      const res = await api('update/download', { url: updateInfo.download_url, sha256: updateInfo.sha256 })
+      setMsg(`已校验并下载到：${res.path}。请退出当前应用后运行该向导完成升级。`)
+    } catch (e) {
+      setMsg(`下载失败：${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runCleanup = async () => {
+    setBusy(true)
+    setMsg('')
+    try {
+      const res = await api('storage/cleanup', {
+        clear_caches: true,
+        clear_temp: true,
+        clear_updates: true,
+        prune_cancelled_blocks: true,
+        vacuum,
+      })
+      setStorage(res.report)
+      setMsg(
+        res.actions?.length
+          ? `清理完成：${res.actions.join('、')}（释放 ${formatBytes(res.freed_bytes)}）`
+          : `当前很干净，无可清理冗余（释放 ${formatBytes(res.freed_bytes)}）`
+      )
+    } catch (e) {
+      setMsg(`清理失败：${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="版本更新与空间管理" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <strong>版本更新与空间管理</strong>
+            <small>
+              {updateInfo ? `v${updateInfo.version} · ${updateInfo.mode === 'docker' ? '容器部署' : updateInfo.mode === 'desktop' ? 'Windows 桌面端' : 'Web 服务'}` : '读取中…'}
+            </small>
+          </div>
+          <button type="button" className="icon-only" onClick={onClose} aria-label="关闭窗口">
+            <Icon.Close />
+          </button>
+        </div>
+
+        <div className="segmented">
+          <button type="button" className={tab === 'update' ? 'on' : ''} onClick={() => setTab('update')}>
+            <Icon.Refresh /> 软件更新
+          </button>
+          <button type="button" className={tab === 'storage' ? 'on' : ''} onClick={() => setTab('storage')}>
+            <Icon.Trash /> 空间清理
+          </button>
+        </div>
+
+        {tab === 'update' ? (
+          <div className="modal-body">
+            {updateInfo && !updateInfo.update_supported ? (
+              <div className="notice-box">
+                <p>{updateInfo.reason}</p>
+                <small>容器与 NAS 环境请继续使用镜像标签/Compose 更新，不会在软件内下载可执行文件。</small>
+              </div>
+            ) : (
+              <>
+                <div className="field-group">
+                  <label>更新清单地址（可选，HTTPS 或本机回环）</label>
+                  <input
+                    value={feed}
+                    onChange={(e) => setFeed(e.target.value)}
+                    placeholder="留空则使用环境变量 AGENTRELAY_UPDATE_URL"
+                  />
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="primary-btn" disabled={busy} onClick={runCheck}>
+                    <Icon.Refresh /> {busy ? '检查中…' : '检查更新'}
+                  </button>
+                  {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
+                    <button type="button" className="primary-btn" disabled={busy} onClick={runDownload}>
+                      <Icon.Download /> 下载并校验安装器
+                    </button>
+                  )}
+                </div>
+                {updateInfo?.available && (
+                  <div className="notice-box accent-box">
+                    <strong>发现新版本 v{updateInfo.latest}</strong>
+                    {updateInfo.notes && <p>{updateInfo.notes}</p>}
+                    {updateInfo.sha256 && <small className="mono">SHA-256: {updateInfo.sha256.slice(0, 20)}…</small>}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="modal-body">
+            {storage ? (
+              <>
+                <div className="stat-grid">
+                  <div className="stat-item"><span>总占用</span><b>{formatBytes(storage.total_bytes)}</b></div>
+                  <div className="stat-item"><span>主数据库</span><b>{formatBytes(storage.db_bytes)}</b></div>
+                  <div className="stat-item"><span>WAL 日志</span><b>{formatBytes(storage.wal_bytes)}</b></div>
+                  <div className="stat-item"><span>传输缓存</span><b>{formatBytes(storage.cache_bytes)}</b></div>
+                  <div className="stat-item"><span>已下载更新包</span><b>{formatBytes(storage.update_bytes)}</b></div>
+                  <div className="stat-item"><span>陈旧临时文件</span><b>{formatBytes(storage.temp_bytes)}</b></div>
+                </div>
+                <small>
+                  过期上传分片 {storage.expired_uploads} 条 · 已取消任务源码块 {storage.cancelled_blocks} 条 · 世界记录与项目源码不会被删除
+                </small>
+                <label className="check-row">
+                  <input type="checkbox" checked={vacuum} onChange={(e) => setVacuum(e.target.checked)} />
+                  同时执行数据库 VACUUM 压缩（大型库可能耗时数秒）
+                </label>
+                <div className="modal-actions">
+                  <button type="button" className="primary-btn" disabled={busy} onClick={runCleanup}>
+                    <Icon.Trash /> {busy ? '清理中…' : '一键安全清理'}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => api('storage').then(setStorage)}>
+                    刷新统计
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>正在统计空间占用…</p>
+            )}
+          </div>
+        )}
+
+        {msg && <div className="modal-status">{msg}</div>}
+      </div>
+    </div>
+  )
+}

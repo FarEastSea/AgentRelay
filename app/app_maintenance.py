@@ -1,0 +1,365 @@
+"""Version metadata, opt-in verified updates (non-Docker), and safe storage maintenance."""
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+DEFAULT_META = {"version": "0.2.0-preview", "channel": "preview", "build": "2027.01.01"}
+_MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
+_UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
+_LOCK = threading.Lock()
+
+
+def load_version():
+    candidates = [ROOT / "version.json", ROOT.parent / "version.json"]
+    path = next((p for p in candidates if p.is_file()), None)
+    if path is None:
+        return dict(DEFAULT_META)
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("version"), str):
+            return {
+                "version": data["version"][:40],
+                "channel": str(data.get("channel", "preview"))[:24],
+                "build": str(data.get("build", ""))[:24],
+            }
+    except (OSError, ValueError):
+        pass
+    return dict(DEFAULT_META)
+
+
+def _version_key(text):
+    clean = str(text or "").strip().lstrip("vV")
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", clean)
+    if not match:
+        return (0, 0, 0, 0, clean)
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    pre = match.group(4) or ""
+    # Stable release ranks above pre-release with same major.minor.patch.
+    return (major, minor, patch, 0 if pre else 1, pre)
+
+
+def is_newer(candidate, current):
+    return _version_key(candidate) > _version_key(current)
+
+
+def deployment_mode(local):
+    forced = os.environ.get("AGENTRELAY_DEPLOYMENT", "").strip().lower()
+    if forced in ("docker", "container", "nas"):
+        return "docker"
+    if not local:
+        return "docker"
+    if os.name == "nt":
+        return "desktop"
+    return "web"
+
+
+def _allowed_url(url):
+    try:
+        parsed = urlsplit(str(url or ""))
+    except ValueError:
+        return False
+    if parsed.scheme == "https" and parsed.hostname:
+        return True
+    if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"):
+        return True
+    return False
+
+
+def update_status(local):
+    meta = load_version()
+    mode = deployment_mode(local)
+    feed = os.environ.get("AGENTRELAY_UPDATE_URL", "").strip()
+    supported = mode != "docker"
+    with _LOCK:
+        cached = _UPDATE_CACHE["result"] if _UPDATE_CACHE["feed"] == feed else None
+    reason = ""
+    if not supported:
+        reason = "当前为 Docker / 服务端部署，请通过镜像或部署工具更新。"
+    elif not feed:
+        reason = "未配置更新源（AGENTRELAY_UPDATE_URL），保持离线安全模式。"
+    return {
+        **meta,
+        "mode": mode,
+        "update_supported": supported,
+        "feed_configured": bool(feed and _allowed_url(feed)),
+        "reason": reason,
+        "checked_at": cached.get("checked_at") if cached else None,
+        "latest": cached.get("latest") if cached else None,
+        "available": bool(cached and cached.get("available")) if supported else False,
+        "notes": cached.get("notes", "") if cached else "",
+        "download_url": cached.get("download_url", "") if cached else "",
+        "sha256": cached.get("sha256", "") if cached else "",
+        "size": cached.get("size", 0) if cached else 0,
+    }
+
+
+def check_update(local, feed_url=None):
+    status = update_status(local)
+    if not status["update_supported"]:
+        return status
+    url = (feed_url or os.environ.get("AGENTRELAY_UPDATE_URL", "")).strip()
+    if not url:
+        return status
+    if not _allowed_url(url):
+        raise ValueError("更新源必须为 HTTPS（或本机回环调试地址）")
+    import httpx
+    with httpx.Client(trust_env=False, timeout=10, follow_redirects=False) as client:
+        response = client.get(url)
+        response.raise_for_status()
+        raw = response.content
+    if len(raw) > 256 * 1024:
+        raise ValueError("更新清单超出安全大小限制")
+    manifest = json.loads(raw.decode("utf-8"))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("version"), str):
+        raise ValueError("更新清单格式无效")
+    latest = manifest["version"].strip()[:40]
+    notes = str(manifest.get("notes", ""))[:2000]
+    assets = manifest.get("assets") if isinstance(manifest.get("assets"), dict) else {}
+    win_asset = assets.get("windows-x64") if isinstance(assets.get("windows-x64"), dict) else {}
+    dl_url = str(win_asset.get("url", ""))
+    sha = str(win_asset.get("sha256", "")).lower().strip()
+    size = win_asset.get("size", 0)
+    if dl_url and (not _allowed_url(dl_url) or not re.fullmatch(r"[0-9a-f]{64}", sha)):
+        dl_url = ""
+        sha = ""
+        size = 0
+    if not isinstance(size, int) or size < 0 or size > _MAX_DOWNLOAD_BYTES:
+        size = 0
+    available = is_newer(latest, status["version"])
+    result = {
+        "checked_at": time.time(),
+        "latest": latest,
+        "available": available,
+        "notes": notes,
+        "download_url": dl_url if available else "",
+        "sha256": sha if available else "",
+        "size": size if available else 0,
+    }
+    with _LOCK:
+        _UPDATE_CACHE.update(at=time.time(), result=result, feed=url)
+    return {**status, **result, "reason": "发现新版本" if available else "当前已是最新版本"}
+
+
+def download_verified_update(url, expected_sha256, dest_dir):
+    if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
+        raise ValueError("下载地址或 SHA-256 校验摘要无效")
+    expected = expected_sha256.lower()
+    folder = Path(dest_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    # Remove any previously downloaded update installers so files never accumulate.
+    for old in folder.glob("AgentRelaySetup-update-*.exe"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    import httpx
+    hasher = hashlib.sha256()
+    total = 0
+    fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=".update-", suffix=".part")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            with httpx.Client(trust_env=False, timeout=60, follow_redirects=False) as client:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    for chunk in resp.iter_bytes(65536):
+                        total += len(chunk)
+                        if total > _MAX_DOWNLOAD_BYTES:
+                            raise ValueError("更新包超过 300 MiB 限制")
+                        hasher.update(chunk)
+                        out.write(chunk)
+        actual = hasher.hexdigest()
+        if actual != expected:
+            raise ValueError("更新包 SHA-256 校验不通过，已丢弃")
+        final_path = folder / f"AgentRelaySetup-update-{expected[:12]}.exe"
+        if final_path.exists():
+            final_path.unlink()
+        tmp_path.rename(final_path)
+        return {"path": str(final_path), "sha256": actual, "size": total}
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _file_size(path):
+    try:
+        return path.stat().st_size if path.is_file() and not path.is_symlink() else 0
+    except OSError:
+        return 0
+
+
+def _dir_size(path):
+    total = 0
+    if not path.is_dir() or path.is_symlink():
+        return 0
+    for item in path.rglob("*"):
+        if item.is_file() and not item.is_symlink():
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def stale_temp_files(min_age_seconds=7200):
+    now = time.time()
+    temp_root = Path(tempfile.gettempdir())
+    found = []
+    if not temp_root.is_dir():
+        return found
+    for pattern in ("AgentRelay-*.exe", "relay-run-*", "agentrelay-*"):
+        for item in temp_root.glob(pattern):
+            try:
+                if item.is_symlink():
+                    continue
+                if now - item.stat().st_mtime >= min_age_seconds:
+                    found.append(item)
+            except OSError:
+                continue
+    return found
+
+
+def cleanup_stale_temp(min_age_seconds=7200):
+    import shutil
+    removed = 0
+    freed = 0
+    for item in stale_temp_files(min_age_seconds):
+        try:
+            size = _dir_size(item) if item.is_dir() else _file_size(item)
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+            if not item.exists():
+                removed += 1
+                freed += size
+        except OSError:
+            continue
+    return {"removed": removed, "freed_bytes": freed}
+
+
+def storage_report(data_dir, board=None):
+    root = Path(data_dir)
+    db_path = root / "office.sqlite3"
+    wal_path = root / "office.sqlite3-wal"
+    shm_path = root / "office.sqlite3-shm"
+    caches = list(root.glob("*.blocks.sqlite"))
+    worlds_dir = root / "worlds"
+    if worlds_dir.is_dir():
+        caches.extend(worlds_dir.glob("*/*.blocks.sqlite"))
+    expired_uploads = 0
+    cancelled_blocks = 0
+    if board is not None:
+        try:
+            with board.tx() as db:
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "uploads" in tables:
+                    expired_uploads = db.execute("SELECT COUNT(*) FROM uploads WHERE expires<=?", (time.time(),)).fetchone()[0]
+                if "source_blocks" in tables and "work" in tables:
+                    cancelled_blocks = db.execute(
+                        "SELECT COUNT(*) FROM source_blocks WHERE work IN (SELECT id FROM work WHERE state='cancelled')"
+                    ).fetchone()[0]
+        except sqlite3.Error:
+            pass
+    temp_items = stale_temp_files(7200)
+    temp_bytes = sum(_dir_size(p) if p.is_dir() else _file_size(p) for p in temp_items)
+    update_files = list((root / "updates").glob("AgentRelaySetup-update-*.exe")) if (root / "updates").is_dir() else []
+    update_bytes = sum(_file_size(p) for p in update_files)
+    return {
+        "data_dir": str(root),
+        "db_bytes": _file_size(db_path),
+        "wal_bytes": _file_size(wal_path) + _file_size(shm_path),
+        "cache_bytes": sum(_file_size(p) for p in caches),
+        "cache_files": len(caches),
+        "worlds_bytes": _dir_size(worlds_dir),
+        "update_bytes": update_bytes,
+        "temp_bytes": temp_bytes,
+        "temp_items": len(temp_items),
+        "expired_uploads": expired_uploads,
+        "cancelled_blocks": cancelled_blocks,
+        "total_bytes": _dir_size(root),
+    }
+
+
+def cleanup_storage(data_dir, board=None, *, clear_caches=True, clear_temp=True,
+                    clear_updates=True, prune_cancelled_blocks=True, vacuum=False):
+    root = Path(data_dir)
+    freed = 0
+    actions = []
+    if board is not None:
+        try:
+            with board.tx() as db:
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if "uploads" in tables:
+                    cur = db.execute("DELETE FROM uploads WHERE expires<=?", (time.time(),))
+                    if cur.rowcount:
+                        actions.append(f"清理过期上传分片 {cur.rowcount} 条")
+                if prune_cancelled_blocks and "source_blocks" in tables and "work" in tables:
+                    db.execute("DELETE FROM visible_blocks WHERE work IN (SELECT id FROM work WHERE state='cancelled')")
+                    cur = db.execute("DELETE FROM source_blocks WHERE work IN (SELECT id FROM work WHERE state='cancelled')")
+                    if cur.rowcount:
+                        actions.append(f"清理已取消任务源码块 {cur.rowcount} 条")
+        except sqlite3.Error:
+            pass
+        try:
+            with closing(sqlite3.connect(board.path, timeout=10)) as conn:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                if vacuum:
+                    conn.execute("VACUUM")
+                    actions.append("压缩数据库")
+        except sqlite3.Error:
+            pass
+    if clear_caches:
+        from source_cache import clear
+        for name in ("device.json", "desktop-node.json"):
+            target = root / name
+            cache_file = target.with_name(target.name + ".blocks.sqlite")
+            before = _file_size(cache_file)
+            if before:
+                try:
+                    clear(target)
+                except (OSError, sqlite3.Error):
+                    pass
+                try:
+                    cache_file.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                freed += max(0, before - _file_size(cache_file))
+        if (root / "worlds").is_dir():
+            for world_cache in (root / "worlds").glob("*/*.blocks.sqlite"):
+                before = _file_size(world_cache)
+                if before:
+                    try:
+                        world_cache.unlink()
+                        freed += before
+                    except OSError:
+                        pass
+        if freed:
+            actions.append("清理传输块缓存")
+    if clear_updates and (root / "updates").is_dir():
+        for item in (root / "updates").glob("*"):
+            size = _file_size(item)
+            try:
+                item.unlink()
+                freed += size
+            except OSError:
+                pass
+        if actions or True:
+            try:
+                (root / "updates").rmdir()
+            except OSError:
+                pass
+    if clear_temp:
+        temp_res = cleanup_stale_temp(7200)
+        freed += temp_res["freed_bytes"]
+        if temp_res["removed"]:
+            actions.append(f"清理陈旧临时文件 {temp_res['removed']} 项")
+    return {"freed_bytes": freed, "actions": actions, "report": storage_report(root, board)}

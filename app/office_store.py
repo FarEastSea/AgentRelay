@@ -64,6 +64,13 @@ class Board:
 
             import shared_project
             shared_project.init(db)
+            db.execute("DELETE FROM uploads WHERE expires<=?",(time.time(),))
+        from contextlib import closing
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as mdb:
+                mdb.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
 
     @contextmanager
     def tx(self):

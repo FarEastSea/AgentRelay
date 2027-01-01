@@ -1,8 +1,8 @@
 services:
   office:
     build:
-      context: .
-      dockerfile: Dockerfile.office
+      context: ..
+      dockerfile: packaging/Dockerfile.office
     ports:
       - "${OFFICE_BIND:-127.0.0.1}:${OFFICE_PORT:-8765}:8765"
     environment:

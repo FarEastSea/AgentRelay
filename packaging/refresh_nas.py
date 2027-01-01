@@ -7,6 +7,12 @@ import tarfile
 import tempfile
 from hashlib import sha256
 
+import sys
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "packaging") not in sys.path:
+    sys.path.insert(0, str(ROOT / "packaging"))
 from build_images import layer, put, sha
 from build_nas import bundle
 from tests.smoke.smoke_nas import check

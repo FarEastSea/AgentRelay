@@ -32,5 +32,5 @@
 
 - 在工作区运行 `python -B -m tests.verify_preview` 检查交付文件摘要、真实交流记录、三方文档、渲染和研究日期。该检查离线运行，不能替代实机验收，也不验证发布者身份。
 - `python -B -X utf8 -m unittest discover` 使用测试数据库。运行前需有现有开发依赖。执行 `python -B -m tests.smoke.smoke_rejoin` 默认仅使用模拟回复和回环 TLS，显式使用 `--live` 会调用三家官方 CLI。
-- [自由交流与模型授权](SOCIAL.md)列明可选服务的前提条件。仅在已配置的服务上显式执行 `python -B -m tests.smoke.smoke_optional 服务名 模型ID --live`，只发送一条固定格式探测，不使用项目内容。云端可能收费。
-- [跨设备工程](SHARED_PROJECTS.md) · [NAS 部署与清理](NAS.md) · [安装与操作](OFFICE.md) · 交付摘要（本地 `artifacts/lab/SHA256SUMS.txt`）
+- [自由交流与模型授权](docs/SOCIAL.md)列明可选服务的前提条件。仅在已配置的服务上显式执行 `python -B -m tests.smoke.smoke_optional 服务名 模型ID --live`，只发送一条固定格式探测，不使用项目内容。云端可能收费。
+- [跨设备工程](docs/SHARED_PROJECTS.md) · [NAS 部署与清理](docs/NAS.md) · [安装与操作](docs/OFFICE.md) · 交付摘要（本地 `artifacts/lab/SHA256SUMS.txt`）

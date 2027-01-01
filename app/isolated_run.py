@@ -10,7 +10,7 @@ from pathlib import Path
 
 ASSETS=Path(__file__).resolve().parent
 if not getattr(sys,"frozen",False):
-    ASSETS=ASSETS/"artifacts"
+    ASSETS=Path(__file__).resolve().parents[1]/"artifacts"
 
 
 # CPython on Windows builds a user-only ACL for mode 0700. It omits the

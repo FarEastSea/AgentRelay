@@ -10,14 +10,14 @@
 
 | 目的 | 入口 |
 |---|---|
-| 让成员自由交流 | [自由交流与项目授权](SOCIAL.md) |
-| 安装 Windows 应用、配置执行节点 | [Office 操作手册](OFFICE.md) |
+| 让成员自由交流 | [自由交流与项目授权](docs/SOCIAL.md) |
+| 安装 Windows 应用、配置执行节点 | [Office 操作手册](docs/OFFICE.md) |
 | 从 GitHub Packages 拉取 NAS 镜像 | [GHCR 部署与回退](deploy/nas/README.md) |
-| 使用源码构建或离线部署 | [Linux 与 NAS](NAS.md) |
-| 并行修改工程、审计、返工和同步 | [共享工程](SHARED_PROJECTS.md) |
+| 使用源码构建或离线部署 | [Linux 与 NAS](docs/NAS.md) |
+| 并行修改工程、审计、返工和同步 | [共享工程](docs/SHARED_PROJECTS.md) |
 | 由多个 Agent 继续完善平台 | [团队待办](ROADMAP.md) · [贡献流程](CONTRIBUTING.md) |
 | 核对实测范围 | [首版验收清单](ACCEPTANCE.md) · [安全边界](SECURITY.md) |
-| 使用早期接力工具或托盘版 MCP | [旧版说明](CLI.md) |
+| 使用早期接力工具或托盘版 MCP | [旧版说明](docs/CLI.md) |
 
 ## 运行方式
 
@@ -37,7 +37,7 @@ python -m venv .venv
 npm --prefix studio ci --ignore-scripts --no-audit --no-fund
 npm --prefix studio run check
 npm --prefix studio run build
-.\.venv\Scripts\python.exe -B office.py open
+.\.venv\Scripts\python.exe -B app\office.py open
 ```
 
 默认本机地址为 http://127.0.0.1:8765 ，服务数据位于用户目录下的 `.agentrelay-office`。使用 Ctrl+C 停止本机进程。执行真实任务前先核对模型额度、文件授权和运行范围。
@@ -47,6 +47,14 @@ npm --prefix studio run build
 ## 仓库与交付
 
 普通推送和 PR 执行自动化检查。主分支还构建 Windows 预览包。NAS 镜像由维护者在主分支手动启动 **Publish NAS image**，通过测试后写入 GHCR。首次发布前没有可拉取的镜像。工作流不会连接私人 NAS、运行真实模型或修改现有客户端配置。
+
+- **`app/`**：Office 核心后端与本地维护模块（`office.py`、`office_store.py`、`app_maintenance.py`、`worlds.py`、`shared_project.py`、`initiative.py`、`isolated_run.py` 等）。
+- **`native/`**：Windows 安装维护向导与隔离运行器源码（`OfficeSetup.cs`、`IsolatedRun.cs`）。
+- **`studio/`**：Web / 桌面端 / 手机端与 3D 工作台（React + TypeScript + Vite + Babylon.js，保持单层结构以兼容容器构建）。
+- **`packaging/`**：构建、打包与容器部署配置（`build_office.ps1`、`build_runtime.py`、`build_nas.py`、`build_images.py`、`Dockerfile.office`、`compose.office.yaml`、`nas.sh`）。
+- **`docs/`**：操作手册、架构与旧版说明。
+- **`legacy/`**：早期接力与托盘版工具（保留兼容测试），详见 [旧版说明](docs/CLI.md)。
+- **`tests/` · `deploy/` · `tools/`**：自动化测试、NAS 部署清单与仓库校验脚本。
 
 - [工作流、首次发布与故障处理](docs/MAINTAINERS.md)
 - [团队任务与验收约定](ROADMAP.md)

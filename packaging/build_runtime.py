@@ -4,9 +4,11 @@ from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
 
 def build():
+    root=Path(__file__).resolve().parents[1]
     base=Path(sys.base_prefix)
     name=f"python{sys.version_info.major}{sys.version_info.minor}"
-    with ZipFile("artifacts/runtime.zip","w",ZIP_DEFLATED) as out:
+    (root/"artifacts").mkdir(parents=True,exist_ok=True)
+    with ZipFile(root/"artifacts/runtime.zip","w",ZIP_DEFLATED) as out:
         for f in ("python.exe",name+".dll","vcruntime140.dll","LICENSE.txt"):
             out.write(base/f,f)
         for f in ("vcruntime140_1.dll","python3.dll"):
@@ -26,7 +28,7 @@ def build():
         node=Path(sys.argv[1]).resolve(strict=True)
         if node.name.lower()!="node.exe":
             raise ValueError("Expected the Node.js runtime")
-        with ZipFile("artifacts/node-runtime.zip","w",ZIP_DEFLATED) as out:
+        with ZipFile(root/"artifacts/node-runtime.zip","w",ZIP_DEFLATED) as out:
             out.write(node,"node.exe")
             out.write(node.parent/"LICENSE","NODE-LICENSE.txt")
 

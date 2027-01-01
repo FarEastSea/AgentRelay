@@ -517,10 +517,9 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     @app.get("/api/health")
     def health():
         from contextlib import closing
-        from app_maintenance import load_version, deployment_mode
         with closing(sqlite3.connect(board.path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
             db.execute("SELECT seq FROM events ORDER BY seq DESC LIMIT 1").fetchone()
-        return {"ok":True,"version":load_version()["version"],"deployment":deployment_mode(local)}
+        return {"ok":True}
 
     @app.get("/api/update/status")
     def update_info(token=Depends(bearer)):

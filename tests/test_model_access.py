@@ -128,7 +128,8 @@ except Conflict:
     print("busy")
 """
         def probe():
-            return subprocess.check_output([sys.executable,"-B","-c",source],text=True,timeout=15).strip()
+            env={**os.environ,"PYTHONPATH":str(Path(__file__).resolve().parents[1]/"app")}
+            return subprocess.check_output([sys.executable,"-B","-c",source],env=env,text=True,timeout=15).strip()
         with repository.writer():
             self.assertEqual(probe(),"busy")
         self.assertEqual(probe(),"acquired")

@@ -1,101 +1,50 @@
-// Modern from-scratch Setup Wizard for AgentRelay Office.
-// Compiled with .NET Framework 4.x csc.exe (C# 5 compatible).
-// Uses TableLayoutPanel for guaranteed non-overlapping layout at any DPI.
+// Modern frameless rounded WPF Setup Wizard for AgentRelay Office.
+// Compiled with built-in .NET Framework 4.x csc.exe (C# 5 compatible, zero external dependencies).
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using Microsoft.Win32;
+using WpfPath = System.Windows.Shapes.Path;
+using WinForms = System.Windows.Forms;
+using IOPath = System.IO.Path;
 
-class ModernProgressBar : Control {
-    int pos;
-    Timer timer;
-    Color trackColor = Color.FromArgb(226, 232, 240);
-    Color fillColor = Color.FromArgb(79, 70, 229);
-
-    public ModernProgressBar(Color track, Color fill) {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        trackColor = track;
-        fillColor = fill;
-        Height = 8;
-        timer = new Timer { Interval = 24 };
-        timer.Tick += delegate {
-            pos = (pos + 4) % 140;
-            Invalidate();
-        };
-    }
-
-    public void Start() { if (!timer.Enabled) timer.Start(); }
-    public void Stop() { if (timer.Enabled) timer.Stop(); Invalidate(); }
-
-    protected override void OnPaint(PaintEventArgs e) {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), Height / 2))
-        using (var tb = new SolidBrush(trackColor)) {
-            g.FillPath(tb, path);
-        }
-        int barW = Math.Max(60, Width / 3);
-        int x = (int)((Width + barW) * (pos / 140.0)) - barW;
-        int left = Math.Max(0, x);
-        int right = Math.Min(Width, x + barW);
-        if (right > left) {
-            using (var bp = RoundRect(new Rectangle(left, 0, right - left, Height - 1), Height / 2))
-            using (var fb = new SolidBrush(fillColor)) {
-                g.FillPath(fb, bp);
-            }
-        }
-    }
-
-    static GraphicsPath RoundRect(Rectangle r, int radius) {
-        var p = new GraphicsPath();
-        int d = Math.Max(1, radius * 2);
-        p.AddArc(r.X, r.Y, d, d, 180, 90);
-        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        p.CloseFigure();
-        return p;
-    }
-
-    protected override void Dispose(bool disposing) {
-        if (disposing && timer != null) timer.Dispose();
-        base.Dispose(disposing);
-    }
-}
-
-class OfficeSetup : Form {
+class OfficeSetup : Window {
     const string AppVersion = "0.1.0-alpha.1";
-    static readonly string DefaultTarget = Path.Combine(
+    static readonly string DefaultTarget = IOPath.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs", "AgentRelayOffice");
-    static readonly string DefaultData = Path.Combine(
+    static readonly string DefaultData = IOPath.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".agentrelay-office");
 
-    // Brand-new Midnight Slate + Electric Indigo / Crisp Porcelain palette
+    // Theme brushes
     readonly bool isDark;
-    readonly Color sidebarBg = Color.FromArgb(15, 23, 42);       // #0F172A
-    readonly Color sidebarLine = Color.FromArgb(30, 41, 59);     // #1E293B
-    readonly Color sidebarText = Color.FromArgb(241, 245, 249);  // #F1F5F9
-    readonly Color sidebarMuted = Color.FromArgb(148, 163, 184); // #94A3B8
-    readonly Color accent = Color.FromArgb(79, 70, 229);         // #4F46E5
-    readonly Color accentHover = Color.FromArgb(67, 56, 202);    // #4338CA
-    readonly Color success = Color.FromArgb(16, 185, 129);       // #10B981
-    readonly Color danger = Color.FromArgb(220, 38, 38);         // #DC2626
-    readonly Color surfaceBg;
-    readonly Color cardBg;
-    readonly Color borderCol;
-    readonly Color textPrimary;
-    readonly Color textMuted;
-    readonly Color inputBg;
-    readonly Color trackBg;
+    readonly Brush surfaceBrush;
+    readonly Brush cardBrush;
+    readonly Brush cardSelectedBrush;
+    readonly Brush borderBrush;
+    readonly Brush accentBrush;
+    readonly Brush accentGrad;
+    readonly Brush textPrimary;
+    readonly Brush textSecondary;
+    readonly Brush textMuted;
+    readonly Brush inputBrush;
+    readonly Brush trackBrush;
+    readonly Brush dangerBrush = BrushFrom("#C44D3D");
+    readonly Brush successBrush = BrushFrom("#5B8C67");
 
     // Wizard state
     string targetDir = DefaultTarget;
@@ -119,16 +68,26 @@ class OfficeSetup : Form {
     string finalMessage = "";
     string logBuffer = "";
 
-    // Layout controls
-    Panel sidebarPanel;
-    Label stepTitleLabel;
-    Label stepSubLabel;
-    Panel contentHost;
+    // Layout elements
+    StackPanel stepperHost;
+    TextBlock headerTitle;
+    TextBlock headerSub;
+    ScrollViewer contentScroll;
+    StackPanel contentHost;
     Button backBtn;
     Button nextBtn;
     Button cancelBtn;
-    ModernProgressBar progressBar;
     TextBox logTextBox;
+
+    static Brush BrushFrom(string hex) {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
+        b.Freeze();
+        return b;
+    }
+
+    static Color ColorFrom(string hex) {
+        return (Color)ColorConverter.ConvertFromString(hex);
+    }
 
     static bool DetectDarkTheme() {
         try {
@@ -152,7 +111,7 @@ class OfficeSetup : Form {
 
     static void CleanupOldPayloads() {
         try {
-            string tempRoot = Path.GetTempPath();
+            string tempRoot = IOPath.GetTempPath();
             DateTime cutoff = DateTime.UtcNow.AddHours(-1);
             foreach (string file in Directory.GetFiles(tempRoot, "AgentRelay-*.exe")) {
                 try {
@@ -163,7 +122,7 @@ class OfficeSetup : Form {
     }
 
     static string ExtractPayload() {
-        string temp = Path.Combine(Path.GetTempPath(), "AgentRelay-" + Guid.NewGuid().ToString("N") + ".exe");
+        string temp = IOPath.Combine(IOPath.GetTempPath(), "AgentRelay-" + Guid.NewGuid().ToString("N") + ".exe");
         using (Stream input = Assembly.GetExecutingAssembly().GetManifestResourceStream("OfficePayload")) {
             if (input == null) throw new InvalidOperationException("安装包内嵌载荷缺失。");
             using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
@@ -190,7 +149,7 @@ class OfficeSetup : Form {
                 RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
-                WorkingDirectory = Path.GetDirectoryName(temp)
+                WorkingDirectory = IOPath.GetDirectoryName(temp)
             };
             using (var child = Process.Start(info)) {
                 child.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) {
@@ -219,7 +178,7 @@ class OfficeSetup : Form {
 
     static int Run(string action, string target) {
         if (action != "install" && action != "rollback" && action != "uninstall") return 2;
-        target = Path.GetFullPath(target);
+        target = IOPath.GetFullPath(target);
         if (target.Contains("\"") || target.EndsWith("\\")) return 2;
         string ignored;
         return RunPayload(action + " --target \"" + target + "\"", null, out ignored);
@@ -241,12 +200,12 @@ class OfficeSetup : Form {
         appBytes = 0; prevBytes = 0; dataBytes = 0; cacheBytes = 0; updateBytes = 0; tempBytes = 0;
         hasPrevious = false; switchingExists = false;
         maintenanceMode = Directory.Exists(targetDir) &&
-                          File.Exists(Path.Combine(targetDir, "AgentRelayOffice.exe"));
-        hasPrevious = maintenanceMode && File.Exists(Path.Combine(targetDir, "previous.exe"));
+                          File.Exists(IOPath.Combine(targetDir, "AgentRelayOffice.exe"));
+        hasPrevious = maintenanceMode && File.Exists(IOPath.Combine(targetDir, "previous.exe"));
         switchingExists = Directory.Exists(targetDir + ".switching");
 
-        string t = Path.GetFullPath(targetDir).TrimEnd('\\');
-        string d = Path.GetFullPath(DefaultData).TrimEnd('\\');
+        string t = IOPath.GetFullPath(targetDir).TrimEnd('\\');
+        string d = IOPath.GetFullPath(DefaultData).TrimEnd('\\');
         if (t.Contains("\"") || d.Contains("\"")) return;
 
         string json;
@@ -266,423 +225,591 @@ class OfficeSetup : Form {
         } catch { }
     }
 
-    Button MakeButton(string text, bool primary, bool isDanger) {
-        var b = new Button {
-            Text = text,
-            Size = new Size(106, 36),
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Microsoft YaHei UI", 9.2f, primary ? FontStyle.Bold : FontStyle.Regular),
-            Cursor = Cursors.Hand,
-            Margin = new Padding(8, 0, 0, 0)
+    // Crisp vector icon helper
+    static WpfPath VectorIcon(string data, Brush stroke, double size, double thickness) {
+        return new WpfPath {
+            Data = Geometry.Parse(data),
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = size,
+            Height = size,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
         };
-        if (isDanger) {
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = danger;
-            b.ForeColor = Color.White;
-        } else if (primary) {
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = accent;
-            b.ForeColor = Color.White;
-            b.FlatAppearance.MouseOverBackColor = accentHover;
-        } else {
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = borderCol;
-            b.BackColor = cardBg;
-            b.ForeColor = textPrimary;
+    }
+
+    Button MakePillButton(string text, bool primary, bool isDanger, Action onClick) {
+        var btn = new Button {
+            Content = text,
+            MinWidth = 96,
+            Height = 36,
+            Padding = new Thickness(18, 0, 18, 0),
+            Margin = new Thickness(8, 0, 0, 0),
+            FontSize = 13,
+            FontWeight = primary ? FontWeights.SemiBold : FontWeights.Medium,
+            Foreground = (primary || isDanger) ? Brushes.White : textPrimary,
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(primary || isDanger ? 0 : 1),
+            BorderBrush = borderBrush,
+            Background = isDanger ? dangerBrush : (primary ? accentGrad : cardBrush)
+        };
+        var template = new ControlTemplate(typeof(Button));
+        var borderFactory = new FrameworkElementFactory(typeof(Border));
+        borderFactory.Name = "bd";
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+        borderFactory.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Button.BorderBrushProperty));
+        borderFactory.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Button.BorderThicknessProperty));
+        borderFactory.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(cp);
+        template.VisualTree = borderFactory;
+
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.90, "bd"));
+        template.Triggers.Add(hover);
+
+        var pressed = new Trigger { Property = Button.IsPressedProperty, Value = true };
+        pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.78, "bd"));
+        template.Triggers.Add(pressed);
+
+        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.42, "bd"));
+        template.Triggers.Add(disabled);
+
+        btn.Template = template;
+        if (primary || isDanger) {
+            btn.Effect = new DropShadowEffect {
+                Color = isDanger ? ColorFrom("#C44D3D") : ColorFrom("#C96442"),
+                BlurRadius = 14,
+                ShadowDepth = 2,
+                Opacity = 0.28
+            };
         }
+        btn.Click += delegate { onClick(); };
+        return btn;
+    }
+
+    Button MakeChromeButton(string pathData, Action onClick) {
+        var b = new Button {
+            Width = 30,
+            Height = 30,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Margin = new Thickness(4, 0, 0, 0),
+            Content = VectorIcon(pathData, textMuted, 11, 1.8)
+        };
+        var tpl = new ControlTemplate(typeof(Button));
+        var bd = new FrameworkElementFactory(typeof(Border));
+        bd.Name = "bd";
+        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
+        bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        bd.AppendChild(cp);
+        tpl.VisualTree = bd;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty,
+            isDark ? BrushFrom("#22FFFFFF") : BrushFrom("#120F172A"), "bd"));
+        tpl.Triggers.Add(hover);
+        b.Template = tpl;
+        b.Click += delegate { onClick(); };
         return b;
     }
 
-    Label MakeLabel(string text, float size, bool bold, Color color) {
-        return new Label {
-            Text = text,
-            Font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
-            ForeColor = color,
-            AutoSize = true,
-            Dock = DockStyle.Top,
-            Margin = new Padding(0, 0, 0, 6)
+    Border MakeFeatureCard(string iconData, string iconTint, string title, string subtitle) {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var iconBox = new Border {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(9),
+            Background = BrushFrom(isDark ? "#26D97757" : "#18C96442"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = VectorIcon(iconData, BrushFrom(iconTint), 16, 1.8)
+        };
+        Grid.SetColumn(iconBox, 0);
+        grid.Children.Add(iconBox);
+
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+        texts.Children.Add(new TextBlock {
+            Text = title, FontSize = 13.2, FontWeight = FontWeights.SemiBold, Foreground = textPrimary
+        });
+        texts.Children.Add(new TextBlock {
+            Text = subtitle, FontSize = 11.8, Foreground = textMuted, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        Grid.SetColumn(texts, 1);
+        grid.Children.Add(texts);
+
+        return new Border {
+            CornerRadius = new CornerRadius(13),
+            Background = cardBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(14, 12, 14, 12),
+            Margin = new Thickness(0, 0, 0, 10),
+            Child = grid
         };
     }
 
-    Panel MakeCard(Control inner, Padding pad, int width, int innerHeight) {
-        var p = new Panel {
-            Size = new Size(width, innerHeight + pad.Top + pad.Bottom),
-            BackColor = cardBg,
-            Padding = pad,
-            Margin = new Padding(0, 0, 0, 10)
+    Border MakeOptionCard(string title, string desc, bool selected, bool enabled, bool isDanger, bool isRadio, Action onSelect) {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var indicator = new Border {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(isRadio ? 9 : 5),
+            BorderThickness = new Thickness(selected ? 0 : 1.5),
+            BorderBrush = enabled ? borderBrush : BrushFrom("#4094A3B8"),
+            Background = selected ? (isDanger ? dangerBrush : accentBrush) : Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left
         };
-        p.Paint += delegate(object s, PaintEventArgs e) {
-            using (var pen = new Pen(borderCol, 1)) {
-                e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+        if (selected) {
+            if (isRadio) {
+                indicator.Child = new Ellipse { Width = 6, Height = 6, Fill = Brushes.White };
+            } else {
+                indicator.Child = VectorIcon("M5 13l4 4L19 7", Brushes.White, 11, 2.4);
             }
-        };
-        inner.Location = new Point(pad.Left, pad.Top);
-        inner.Size = new Size(Math.Max(100, width - pad.Left - pad.Right), innerHeight);
-        p.Controls.Add(inner);
-        return p;
-    }
+        }
+        Grid.SetColumn(indicator, 0);
+        grid.Children.Add(indicator);
 
-    FlowLayoutPanel MakeStack() {
-        return new FlowLayoutPanel {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
-            Padding = new Padding(28, 18, 28, 12),
-            BackColor = surfaceBg
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock {
+            Text = title,
+            FontSize = 13.2,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = enabled ? (isDanger && selected ? dangerBrush : textPrimary) : textMuted
+        });
+        texts.Children.Add(new TextBlock {
+            Text = desc,
+            FontSize = 11.7,
+            Foreground = textMuted,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        Grid.SetColumn(texts, 1);
+        grid.Children.Add(texts);
+
+        var card = new Border {
+            CornerRadius = new CornerRadius(13),
+            Background = selected ? cardSelectedBrush : cardBrush,
+            BorderBrush = selected ? (isDanger ? dangerBrush : accentBrush) : borderBrush,
+            BorderThickness = new Thickness(selected ? 1.5 : 1),
+            Padding = new Thickness(14, 11, 14, 11),
+            Margin = new Thickness(0, 0, 0, 9),
+            Cursor = enabled ? Cursors.Hand : Cursors.Arrow,
+            Opacity = enabled ? 1.0 : 0.55,
+            Child = grid
         };
+        if (enabled) {
+            card.MouseLeftButtonUp += delegate { onSelect(); };
+        }
+        return card;
     }
 
     void BuildStepTitles() {
-        if (maintenanceMode) {
-            stepTitles = new string[] { "选择操作", "确认与空间", "正在执行", "完成" };
-        } else {
-            stepTitles = new string[] { "欢迎使用", "安装位置", "运行须知", "正在安装", "完成" };
+        stepTitles = maintenanceMode
+            ? new string[] { "选择操作", "确认与空间", "正在执行", "完成" }
+            : new string[] { "欢迎使用", "安装位置", "运行须知", "正在安装", "完成" };
+    }
+
+    void RebuildStepper() {
+        stepperHost.Children.Clear();
+        for (int i = 0; i < stepTitles.Length; i++) {
+            bool active = (i == stepIndex);
+            bool done = (i < stepIndex);
+
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var pill = new Border {
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(12),
+                Background = done ? successBrush : (active ? accentGrad : BrushFrom("#1AFFFFFF")),
+                BorderBrush = (!done && !active) ? BrushFrom("#30FFFFFF") : Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (done) {
+                pill.Child = VectorIcon("M5 13l4 4L19 7", Brushes.White, 12, 2.3);
+            } else {
+                pill.Child = new TextBlock {
+                    Text = (i + 1).ToString(),
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = active ? Brushes.White : BrushFrom("#94A3B8"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+            }
+            if (active) {
+                pill.Effect = new DropShadowEffect {
+                    Color = ColorFrom("#D97757"), BlurRadius = 12, ShadowDepth = 0, Opacity = 0.55
+                };
+            }
+            Grid.SetColumn(pill, 0);
+            row.Children.Add(pill);
+
+            var lbl = new TextBlock {
+                Text = stepTitles[i],
+                FontSize = 13,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = active ? Brushes.White : (done ? BrushFrom("#CBD5E1") : BrushFrom("#64748B")),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(lbl, 1);
+            row.Children.Add(lbl);
+            stepperHost.Children.Add(row);
+
+            if (i < stepTitles.Length - 1) {
+                stepperHost.Children.Add(new Rectangle {
+                    Width = 2,
+                    Height = 16,
+                    Fill = done ? successBrush : BrushFrom("#22FFFFFF"),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(11, 0, 0, 4)
+                });
+            }
         }
     }
 
     void AppendLog(string line) {
-        if (IsDisposed) return;
-        if (InvokeRequired) {
-            try { BeginInvoke(new Action<string>(AppendLog), line); } catch { }
+        if (!Dispatcher.CheckAccess()) {
+            Dispatcher.BeginInvoke(new Action<string>(AppendLog), line);
             return;
         }
         logBuffer += line + Environment.NewLine;
-        if (logTextBox != null && !logTextBox.IsDisposed) {
+        if (logTextBox != null) {
             logTextBox.AppendText(line + Environment.NewLine);
+            logTextBox.ScrollToEnd();
         }
+    }
+
+    void AnimateContentIn() {
+        contentHost.Opacity = 0;
+        var anim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        };
+        contentHost.BeginAnimation(UIElement.OpacityProperty, anim);
     }
 
     void RenderStep() {
         BuildStepTitles();
-        sidebarPanel.Invalidate();
-        contentHost.SuspendLayout();
-        contentHost.Controls.Clear();
+        RebuildStepper();
+        contentHost.Children.Clear();
+        contentScroll.ScrollToTop();
 
         int maxIdx = stepTitles.Length - 1;
         bool isProgress = (stepIndex == maxIdx - 1);
         bool isFinish = (stepIndex == maxIdx);
 
-        backBtn.Visible = !isProgress && !isFinish;
-        backBtn.Enabled = stepIndex > 0 && !working;
-        cancelBtn.Visible = !isFinish;
-        cancelBtn.Enabled = !working;
-        nextBtn.Visible = !isProgress;
-        nextBtn.Enabled = !working;
+        backBtn.Visibility = (!isProgress && !isFinish) ? Visibility.Visible : Visibility.Collapsed;
+        backBtn.IsEnabled = stepIndex > 0 && !working;
+        cancelBtn.Visibility = !isFinish ? Visibility.Visible : Visibility.Collapsed;
+        cancelBtn.IsEnabled = !working;
+        nextBtn.Visibility = !isProgress ? Visibility.Visible : Visibility.Collapsed;
+        nextBtn.IsEnabled = !working;
 
         if (isFinish) {
-            nextBtn.Text = "完成";
-            nextBtn.BackColor = accent;
+            nextBtn.Content = "完成";
+            nextBtn.Background = accentGrad;
         } else if (stepIndex == maxIdx - 2) {
             if (maintenanceMode && selectedAction == "uninstall") {
-                nextBtn.Text = "开始卸载";
-                nextBtn.BackColor = danger;
+                nextBtn.Content = "开始卸载";
+                nextBtn.Background = dangerBrush;
             } else if (maintenanceMode && selectedAction == "cleanup") {
-                nextBtn.Text = "开始清理";
-                nextBtn.BackColor = accent;
+                nextBtn.Content = "开始清理";
+                nextBtn.Background = accentGrad;
             } else if (maintenanceMode && selectedAction == "rollback") {
-                nextBtn.Text = "开始回退";
-                nextBtn.BackColor = accent;
+                nextBtn.Content = "开始回退";
+                nextBtn.Background = accentGrad;
             } else {
-                nextBtn.Text = maintenanceMode ? "开始升级" : "开始安装";
-                nextBtn.BackColor = accent;
+                nextBtn.Content = maintenanceMode ? "开始升级" : "开始安装";
+                nextBtn.Background = accentGrad;
             }
         } else {
-            nextBtn.Text = "下一步";
-            nextBtn.BackColor = accent;
+            nextBtn.Content = "下一步";
+            nextBtn.Background = accentGrad;
         }
 
-        int cw = Math.Max(360, contentHost.ClientSize.Width - 56);
-        var stack = MakeStack();
-        contentHost.Controls.Add(stack);
+        if (maintenanceMode) RenderMaintenanceStep();
+        else RenderFreshStep();
 
-        if (maintenanceMode) RenderMaintenanceStep(stack, cw);
-        else RenderFreshStep(stack, cw);
-
-        contentHost.ResumeLayout(true);
+        AnimateContentIn();
     }
 
-    void AddCardOption(FlowLayoutPanel stack, int cw, string title, string desc, bool selected, bool enabled, Color titleColor, bool isRadio, Action onToggle) {
-        var box = new Panel {
-            Size = new Size(cw, 58),
-            BackColor = selected ? (isDark ? Color.FromArgb(30, 38, 62) : Color.FromArgb(238, 242, 255)) : cardBg,
-            Margin = new Padding(0, 0, 0, 8),
-            Cursor = enabled ? Cursors.Hand : Cursors.Default
-        };
-        Color bCol = selected ? accent : borderCol;
-        box.Paint += delegate(object s, PaintEventArgs e) {
-            using (var pen = new Pen(bCol, selected ? 1.5f : 1f)) {
-                e.Graphics.DrawRectangle(pen, 0, 0, box.Width - 1, box.Height - 1);
-            }
-        };
-        ButtonBase toggle;
-        if (isRadio) {
-            var rb = new RadioButton {
-                Text = title,
-                Checked = selected,
-                Enabled = enabled,
-                AutoSize = true,
-                Location = new Point(14, 9),
-                ForeColor = enabled ? titleColor : textMuted,
-                Font = new Font("Microsoft YaHei UI", 9.4f, FontStyle.Bold)
-            };
-            rb.CheckedChanged += delegate { if (rb.Checked) onToggle(); };
-            toggle = rb;
-        } else {
-            var cb = new CheckBox {
-                Text = title,
-                Checked = selected,
-                Enabled = enabled,
-                AutoSize = true,
-                Location = new Point(14, 9),
-                ForeColor = enabled ? titleColor : textMuted,
-                Font = new Font("Microsoft YaHei UI", 9.4f, FontStyle.Bold)
-            };
-            cb.CheckedChanged += delegate { onToggle(); };
-            toggle = cb;
-        }
-        var sub = new Label {
-            Text = desc,
-            Location = new Point(34, 33),
-            Size = new Size(cw - 48, 18),
-            ForeColor = textMuted,
-            Font = new Font("Microsoft YaHei UI", 8.3f)
-        };
-        box.Controls.Add(toggle);
-        box.Controls.Add(sub);
-        stack.Controls.Add(box);
-    }
-
-    void RenderFreshStep(FlowLayoutPanel stack, int cw) {
+    void RenderFreshStep() {
         if (stepIndex == 0) {
-            stepTitleLabel.Text = "欢迎安装 AgentRelay Office";
-            stepSubLabel.Text = "多 Agent 协作工作室与 3D 电子社区（开发预览版）";
-
-            var body = MakeLabel(
-                "向导将仅在当前用户目录下安装 AgentRelay Office，不写入系统服务、开机启动项或注册表。",
-                9.4f, false, textPrimary);
-            body.MaximumSize = new Size(cw, 0);
-            body.Margin = new Padding(0, 0, 0, 14);
-            stack.Controls.Add(body);
-
-            var items = new string[][] {
-                new string[] { "内置完整运行环境", "开箱即用，自带隔离运行时与全新的 3D Web 工作台。" },
-                new string[] { "可控升级与回退", "升级仅保留 1 份上一版备份，自动清理陈旧临时残余。" },
-                new string[] { "透明卸载选项", "可自由选择保留数据、仅清缓存或彻底移除本地目录。" }
-            };
-            foreach (var it in items) {
-                var inner = new Panel { BackColor = cardBg };
-                var l1 = new Label { Text = it[0], Location = new Point(0, 0), AutoSize = true, ForeColor = textPrimary, Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold) };
-                var l2 = new Label { Text = it[1], Location = new Point(0, 22), Size = new Size(cw - 28, 20), ForeColor = textMuted, Font = new Font("Microsoft YaHei UI", 8.4f) };
-                inner.Controls.Add(l1); inner.Controls.Add(l2);
-                stack.Controls.Add(MakeCard(inner, new Padding(14, 10, 14, 10), cw, 44));
-            }
-
-            var note = MakeLabel("提示：此预览版未进行商业代码签名，请仅在可信本地环境使用。", 8.3f, false, textMuted);
-            note.Margin = new Padding(0, 6, 0, 0);
-            stack.Controls.Add(note);
+            headerTitle.Text = "欢迎安装 AgentRelay Office";
+            headerSub.Text = "多 Agent 协作工作室与 3D 电子社区";
+            contentHost.Children.Add(new TextBlock {
+                Text = "本向导仅在当前用户目录下安装程序，不写入注册表、系统服务或开机自启。",
+                FontSize = 12.8, Foreground = textSecondary, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 14)
+            });
+            contentHost.Children.Add(MakeFeatureCard(
+                "M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5", "#D97757",
+                "内置完整运行环境", "开箱即用，自带隔离运行时与全新的 3D 悬浮毛玻璃工作台。"));
+            contentHost.Children.Add(MakeFeatureCard(
+                "M4 4v5h5M20 20v-5h-5M5.6 15a8 8 0 0 0 13.8-1M18.4 9A8 8 0 0 0 4.6 10", "#B08968",
+                "可控升级与回退", "升级仅保留 1 份上一版备份，自动清理陈旧临时残余。"));
+            contentHost.Children.Add(MakeFeatureCard(
+                "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", "#5B8C67",
+                "透明卸载选项", "可自由选择保留数据、仅清缓存或彻底移除本地目录。"));
+            contentHost.Children.Add(new TextBlock {
+                Text = "当前为测试版（" + AppVersion + "，未签名），请仅在可信本地环境使用。",
+                FontSize = 11.4, Foreground = textMuted, Margin = new Thickness(2, 6, 0, 0)
+            });
         } else if (stepIndex == 1) {
-            stepTitleLabel.Text = "选择安装位置";
-            stepSubLabel.Text = "建议使用默认用户目录，升级与卸载会自动校验完整性";
+            headerTitle.Text = "选择安装位置";
+            headerSub.Text = "建议使用默认目录，升级与卸载会自动校验完整性";
 
-            var lbl = MakeLabel("目标安装目录", 9.2f, true, textPrimary);
-            lbl.Margin = new Padding(0, 2, 0, 6);
-            stack.Controls.Add(lbl);
+            contentHost.Children.Add(new TextBlock {
+                Text = "目标安装目录", FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+                Foreground = textPrimary, Margin = new Thickness(0, 0, 0, 6)
+            });
 
-            var row = new TableLayoutPanel {
-                ColumnCount = 2, RowCount = 1, Width = cw, Height = 36,
-                Margin = new Padding(0, 0, 0, 8), BackColor = surfaceBg
+            var pathRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var boxBorder = new Border {
+                CornerRadius = new CornerRadius(10), Background = inputBrush,
+                BorderBrush = borderBrush, BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 0, 10, 0), Height = 38
             };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92f));
-
             var pathBox = new TextBox {
-                Dock = DockStyle.Fill, Text = targetDir,
-                BackColor = inputBg, ForeColor = textPrimary,
-                BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 4, 8, 4),
-                Font = new Font("Microsoft YaHei UI", 9.2f)
+                Text = targetDir, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                Foreground = textPrimary, FontSize = 12.6, VerticalContentAlignment = VerticalAlignment.Center
             };
             pathBox.TextChanged += delegate { targetDir = pathBox.Text.Trim(); };
+            boxBorder.Child = pathBox;
+            Grid.SetColumn(boxBorder, 0);
+            pathRow.Children.Add(boxBorder);
 
-            var browseBtn = MakeButton("浏览…", false, false);
-            browseBtn.Dock = DockStyle.Fill;
-            browseBtn.Margin = new Padding(0, 0, 0, 0);
-            browseBtn.Click += delegate {
-                using (var dlg = new FolderBrowserDialog()) {
+            var browse = MakePillButton("浏览…", false, false, delegate {
+                using (var dlg = new WinForms.FolderBrowserDialog()) {
                     dlg.Description = "选择 AgentRelay Office 安装目录";
                     dlg.SelectedPath = Directory.Exists(targetDir) ? targetDir : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    if (dlg.ShowDialog(this) == DialogResult.OK) {
+                    if (dlg.ShowDialog() == WinForms.DialogResult.OK) {
                         targetDir = dlg.SelectedPath;
                         if (!targetDir.EndsWith("AgentRelayOffice", StringComparison.OrdinalIgnoreCase)) {
-                            targetDir = Path.Combine(targetDir, "AgentRelayOffice");
+                            targetDir = IOPath.Combine(targetDir, "AgentRelayOffice");
                         }
                         pathBox.Text = targetDir;
                     }
                 }
-            };
-            row.Controls.Add(pathBox, 0, 0);
-            row.Controls.Add(browseBtn, 1, 0);
-            stack.Controls.Add(row);
+            });
+            browse.Height = 38;
+            Grid.SetColumn(browse, 1);
+            pathRow.Children.Add(browse);
+            contentHost.Children.Add(pathRow);
 
-            string spaceNote = "";
+            string spaceNote = "请输入有效的本地绝对路径";
             try {
-                string root = Path.GetPathRoot(Path.GetFullPath(targetDir));
+                string root = IOPath.GetPathRoot(IOPath.GetFullPath(targetDir));
                 var drive = new DriveInfo(root);
                 spaceNote = "目标磁盘 (" + root + ") 可用空间：" + FormatBytes(drive.AvailableFreeSpace);
-            } catch { spaceNote = "请输入有效的本地绝对路径"; }
-            var spaceLbl = MakeLabel(spaceNote, 8.4f, false, textMuted);
-            spaceLbl.Margin = new Padding(0, 0, 0, 14);
-            stack.Controls.Add(spaceLbl);
+            } catch { }
+            contentHost.Children.Add(new TextBlock {
+                Text = spaceNote, FontSize = 11.6, Foreground = textMuted, Margin = new Thickness(2, 0, 0, 16)
+            });
 
-            AddCardOption(stack, cw,
+            contentHost.Children.Add(MakeOptionCard(
                 "创建桌面快捷方式",
                 "仅创建指向本程序的快捷方式，卸载时自动清理；不写入注册表或开机自启。",
-                createShortcut, true, textPrimary, false,
-                delegate { createShortcut = !createShortcut; RenderStep(); });
+                createShortcut, true, false, false,
+                delegate { createShortcut = !createShortcut; RenderStep(); }));
         } else if (stepIndex == 2) {
-            stepTitleLabel.Text = "运行与接入须知";
-            stepSubLabel.Text = "无需在安装器中填写账号密码或 API Key";
-
-            var cards = new string[][] {
-                new string[] { "1. 本地访问令牌", "首次启动后，控制台会显示并保存 ~/.agentrelay-office/owner.json 令牌，用于浏览器登录。" },
-                new string[] { "2. 官方 CLI 接入", "直接调用本机已登录的 Codex / Antigravity / WorkBuddy 官方 CLI，不保存云端密钥。" },
-                new string[] { "3. 数据存放位置", "默认目录：" + DefaultData }
-            };
-            foreach (var c in cards) {
-                var inner = new Panel { BackColor = cardBg };
-                var l1 = new Label { Text = c[0], Location = new Point(0, 0), AutoSize = true, ForeColor = textPrimary, Font = new Font("Microsoft YaHei UI", 9.3f, FontStyle.Bold) };
-                var l2 = new Label { Text = c[1], Location = new Point(0, 22), Size = new Size(cw - 28, 28), ForeColor = textMuted, Font = new Font("Microsoft YaHei UI", 8.4f) };
-                inner.Controls.Add(l1); inner.Controls.Add(l2);
-                stack.Controls.Add(MakeCard(inner, new Padding(14, 12, 14, 12), cw, 50));
-            }
+            headerTitle.Text = "运行与接入须知";
+            headerSub.Text = "无需在安装器中输入账号密码或 API Key";
+            contentHost.Children.Add(MakeFeatureCard(
+                "M12 15v2m-6 4h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2zm10-10V7a4 4 0 0 0-8 0v4", "#D97757",
+                "本地访问令牌", "首次启动后会在控制台显示并保存 owner.json，用于浏览器登录工作台。"));
+            contentHost.Children.Add(MakeFeatureCard(
+                "M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z", "#B08968",
+                "官方 CLI 接入", "直接调用本机已登录的 Codex / Antigravity / WorkBuddy，不保存云端密钥。"));
+            contentHost.Children.Add(MakeFeatureCard(
+                "M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z", "#5B8C67",
+                "数据存放位置", "默认目录：" + DefaultData));
         } else if (stepIndex == 3) {
-            RenderProgressView(stack, cw, "正在核验并安装 AgentRelay Office…");
+            RenderProgressView("正在核验并安装 AgentRelay Office…");
         } else {
-            RenderFinishView(stack, cw);
+            RenderFinishView();
         }
     }
 
-    void RenderMaintenanceStep(FlowLayoutPanel stack, int cw) {
+    void RenderMaintenanceStep() {
         if (stepIndex == 0) {
-            stepTitleLabel.Text = "检测到已安装版本";
-            stepSubLabel.Text = targetDir;
-
-            var sumText = string.Format(
-                "程序 {0}   ·   上一版备份 {1}   ·   数据 {2}（可清缓存/临时 {3}）",
-                FormatBytes(appBytes),
-                hasPrevious ? FormatBytes(prevBytes) : "无",
-                FormatBytes(dataBytes),
-                FormatBytes(cacheBytes + updateBytes + tempBytes));
-            var sumLbl = MakeLabel(sumText, 8.4f, false, textMuted);
-            sumLbl.Margin = new Padding(0, 0, 0, 12);
-            stack.Controls.Add(sumLbl);
-
-            AddCardOption(stack, cw, "升级 / 修复到当前版本", "原子替换程序并保留 1 份回退备份，世界数据完整保留。", selectedAction == "install", true, textPrimary, true, delegate { selectedAction = "install"; RenderStep(); });
-            AddCardOption(stack, cw, "回退到上一版", hasPrevious ? "切换回上次升级前保存的 previous.exe。" : "暂无可用备份。", selectedAction == "rollback", hasPrevious, textPrimary, true, delegate { selectedAction = "rollback"; RenderStep(); });
-            AddCardOption(stack, cw, "空间清理与残留维护", "释放上一版备份、传输缓存、旧更新包与陈旧临时文件。", selectedAction == "cleanup", true, textPrimary, true, delegate { selectedAction = "cleanup"; RenderStep(); });
-            AddCardOption(stack, cw, "卸载 AgentRelay Office", "可选保留数据、仅清缓存或彻底删除本地全部数据。", selectedAction == "uninstall", true, danger, true, delegate { selectedAction = "uninstall"; RenderStep(); });
+            headerTitle.Text = "检测到已安装版本";
+            headerSub.Text = targetDir;
+            contentHost.Children.Add(new TextBlock {
+                Text = string.Format("程序 {0}  ·  上一版 {1}  ·  数据 {2}（可清缓存/临时 {3}）",
+                    FormatBytes(appBytes), hasPrevious ? FormatBytes(prevBytes) : "无",
+                    FormatBytes(dataBytes), FormatBytes(cacheBytes + updateBytes + tempBytes)),
+                FontSize = 11.7, Foreground = textMuted, Margin = new Thickness(0, 0, 0, 12)
+            });
+            contentHost.Children.Add(MakeOptionCard("升级 / 修复到当前版本", "原子替换程序并保留 1 份回退备份，世界数据完整保留。", selectedAction == "install", true, false, true, delegate { selectedAction = "install"; RenderStep(); }));
+            contentHost.Children.Add(MakeOptionCard("回退到上一版", hasPrevious ? "切换回上次升级前保存的 previous.exe。" : "暂无可用备份。", selectedAction == "rollback", hasPrevious, false, true, delegate { selectedAction = "rollback"; RenderStep(); }));
+            contentHost.Children.Add(MakeOptionCard("空间清理与残留维护", "释放上一版备份、传输缓存、旧更新包与陈旧临时文件。", selectedAction == "cleanup", true, false, true, delegate { selectedAction = "cleanup"; RenderStep(); }));
+            contentHost.Children.Add(MakeOptionCard("卸载 AgentRelay Office", "可选保留数据、仅清缓存或彻底删除本地全部数据。", selectedAction == "uninstall", true, true, true, delegate { selectedAction = "uninstall"; RenderStep(); }));
         } else if (stepIndex == 1) {
             if (selectedAction == "cleanup") {
-                stepTitleLabel.Text = "选择要清理的项目";
-                stepSubLabel.Text = "不会删除世界记录、成员配置或项目源码";
-                AddCardOption(stack, cw, "删除上一版备份 previous.exe（" + FormatBytes(prevBytes) + "）", "释放回退空间，建议确认新版稳定运行后再删除。", hasPrevious && cleanPrev, hasPrevious, textPrimary, false, delegate { cleanPrev = !cleanPrev; RenderStep(); });
-                AddCardOption(stack, cw, "清理传输块缓存与旧更新包（" + FormatBytes(cacheBytes + updateBytes) + "）", "不影响任何历史记录或项目文件。", cleanCache, true, textPrimary, false, delegate { cleanCache = !cleanCache; RenderStep(); });
-                AddCardOption(stack, cw, "清理陈旧安装/运行临时文件（" + FormatBytes(tempBytes) + "）", "清理异常退出后滞留的临时文件。", cleanTemp, true, textPrimary, false, delegate { cleanTemp = !cleanTemp; RenderStep(); });
+                headerTitle.Text = "选择要清理的项目";
+                headerSub.Text = "不会删除世界记录、成员配置或项目源码";
+                contentHost.Children.Add(MakeOptionCard("删除上一版备份 previous.exe（" + FormatBytes(prevBytes) + "）", "释放回退空间，建议稳定运行后再删除。", hasPrevious && cleanPrev, hasPrevious, false, false, delegate { cleanPrev = !cleanPrev; RenderStep(); }));
+                contentHost.Children.Add(MakeOptionCard("清理传输块缓存与旧更新包（" + FormatBytes(cacheBytes + updateBytes) + "）", "不影响任何历史记录或项目文件。", cleanCache, true, false, false, delegate { cleanCache = !cleanCache; RenderStep(); }));
+                contentHost.Children.Add(MakeOptionCard("清理陈旧安装/运行临时文件（" + FormatBytes(tempBytes) + "）", "清理异常退出后滞留的临时文件。", cleanTemp, true, false, false, delegate { cleanTemp = !cleanTemp; RenderStep(); }));
             } else if (selectedAction == "uninstall") {
-                stepTitleLabel.Text = "确认卸载选项";
-                stepSubLabel.Text = "请选择卸载时如何处理本地数据目录";
-                AddCardOption(stack, cw, "仅卸载程序（推荐）", "保留世界、项目与历史记录（" + FormatBytes(dataBytes) + "）。", uninstallMode == 0, true, textPrimary, true, delegate { uninstallMode = 0; RenderStep(); });
-                AddCardOption(stack, cw, "卸载并清理缓存与临时残余", "释放缓存/旧更新包（" + FormatBytes(cacheBytes + updateBytes + tempBytes) + "），保留项目数据。", uninstallMode == 1, true, textPrimary, true, delegate { uninstallMode = 1; RenderStep(); });
-                AddCardOption(stack, cw, "彻底卸载并删除全部数据（不可恢复）", "永久删除 " + DefaultData + " 及全部本地数据。", uninstallMode == 2, true, danger, true, delegate { uninstallMode = 2; RenderStep(); });
+                headerTitle.Text = "确认卸载选项";
+                headerSub.Text = "请选择卸载时如何处理本地数据目录";
+                contentHost.Children.Add(MakeOptionCard("仅卸载程序（推荐）", "保留世界、项目与历史记录（" + FormatBytes(dataBytes) + "）。", uninstallMode == 0, true, false, true, delegate { uninstallMode = 0; RenderStep(); }));
+                contentHost.Children.Add(MakeOptionCard("卸载并清理缓存与临时残余", "释放缓存/旧更新包（" + FormatBytes(cacheBytes + updateBytes + tempBytes) + "），保留项目数据。", uninstallMode == 1, true, false, true, delegate { uninstallMode = 1; RenderStep(); }));
+                contentHost.Children.Add(MakeOptionCard("彻底卸载并删除全部数据（不可恢复）", "永久删除 " + DefaultData + " 及全部本地数据。", uninstallMode == 2, true, true, true, delegate { uninstallMode = 2; RenderStep(); }));
             } else if (selectedAction == "rollback") {
-                stepTitleLabel.Text = "确认回退版本";
-                stepSubLabel.Text = "仅交换程序文件，世界与项目数据不会回退";
-                var info = MakeLabel("即将切换到 previous.exe（" + FormatBytes(prevBytes) + "），请先退出正在运行的工作室。", 9.4f, false, textPrimary);
-                info.MaximumSize = new Size(cw, 0);
-                stack.Controls.Add(info);
+                headerTitle.Text = "确认回退版本";
+                headerSub.Text = "仅交换程序文件，世界与项目数据不会回退";
+                contentHost.Children.Add(MakeFeatureCard(
+                    "M4 4v5h5M20 20v-5h-5", "#D97757",
+                    "切换回 previous.exe", "备份大小 " + FormatBytes(prevBytes) + "。执行前请先关闭正在运行的工作室。"));
             } else {
-                stepTitleLabel.Text = "确认升级 / 修复";
-                stepSubLabel.Text = "请确保工作室已完全退出";
-                var info = MakeLabel("将原子更新程序目录：" + targetDir + "\r\n仅保留 1 份上一版备份，并自动清理过期临时残余。", 9.3f, false, textPrimary);
-                info.MaximumSize = new Size(cw, 0);
-                stack.Controls.Add(info);
+                headerTitle.Text = "确认升级 / 修复";
+                headerSub.Text = "请确保工作室已完全退出";
+                contentHost.Children.Add(MakeFeatureCard(
+                    "M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 10l5-5 5 5M12 5v12", "#D97757",
+                    "原子升级到 " + AppVersion, "目标目录：" + targetDir + "。升级自动保留 1 份备份并清理陈旧临时文件。"));
                 if (switchingExists) {
-                    var warn = MakeLabel("检测到上次中断留下的 .switching 目录，执行时将尝试校验恢复。", 9f, true, danger);
-                    warn.Margin = new Padding(0, 12, 0, 0);
-                    stack.Controls.Add(warn);
+                    contentHost.Children.Add(new TextBlock {
+                        Text = "检测到上次中断留下的 .switching 目录，执行时将尝试校验恢复。",
+                        FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = dangerBrush, Margin = new Thickness(2, 4, 0, 0)
+                    });
                 }
             }
         } else if (stepIndex == 2) {
-            RenderProgressView(stack, cw, selectedAction == "uninstall" ? "正在卸载并清理…" : selectedAction == "cleanup" ? "正在清理冗余文件…" : selectedAction == "rollback" ? "正在回退版本…" : "正在升级 AgentRelay Office…");
+            RenderProgressView(selectedAction == "uninstall" ? "正在卸载并清理…" : selectedAction == "cleanup" ? "正在清理冗余文件…" : selectedAction == "rollback" ? "正在回退版本…" : "正在升级 AgentRelay Office…");
         } else {
-            RenderFinishView(stack, cw);
+            RenderFinishView();
         }
     }
 
-    void RenderProgressView(FlowLayoutPanel stack, int cw, string caption) {
-        stepTitleLabel.Text = caption;
-        stepSubLabel.Text = "完成前请勿关闭此窗口";
+    void RenderProgressView(string caption) {
+        headerTitle.Text = caption;
+        headerSub.Text = "完成前请勿关闭此窗口";
 
-        var status = MakeLabel("正在校验并执行操作，请稍候…", 9.3f, false, textPrimary);
-        status.Margin = new Padding(0, 8, 0, 12);
-        stack.Controls.Add(status);
+        contentHost.Children.Add(new TextBlock {
+            Text = "正在校验并执行操作，请稍候…",
+            FontSize = 13, Foreground = textSecondary, Margin = new Thickness(0, 6, 0, 14)
+        });
 
-        progressBar = new ModernProgressBar(trackBg, accent) {
-            Width = cw,
-            Height = 8,
-            Margin = new Padding(0, 0, 0, 16)
+        var track = new Border {
+            Height = 8, CornerRadius = new CornerRadius(4), Background = trackBrush,
+            ClipToBounds = true, Margin = new Thickness(0, 0, 0, 20)
         };
-        progressBar.Start();
-        stack.Controls.Add(progressBar);
+        var bar = new Border {
+            Width = 170, Height = 8, CornerRadius = new CornerRadius(4),
+            Background = accentGrad, HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var trans = new TranslateTransform(-170, 0);
+        bar.RenderTransform = trans;
+        track.Child = bar;
+        var slide = new DoubleAnimation(-170, 520, TimeSpan.FromMilliseconds(1250)) {
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        trans.BeginAnimation(TranslateTransform.XProperty, slide);
+        contentHost.Children.Add(track);
 
-        var showLog = new CheckBox {
-            Text = "显示详细日志",
-            AutoSize = true,
-            ForeColor = textMuted,
-            Margin = new Padding(0, 0, 0, 8)
+        var logContainer = new Border {
+            CornerRadius = new CornerRadius(12),
+            Background = BrushFrom(isDark ? "#0A0E17" : "#0F172A"),
+            Padding = new Thickness(12),
+            Visibility = Visibility.Collapsed
         };
         logTextBox = new TextBox {
-            Width = cw,
-            Height = 148,
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            Visible = false,
-            BackColor = inputBg,
-            ForeColor = textPrimary,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Consolas", 8.5f),
+            Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+            Foreground = BrushFrom("#CBD5E1"), FontFamily = new FontFamily("Consolas"), FontSize = 11.5,
             Text = logBuffer
         };
-        showLog.CheckedChanged += delegate { logTextBox.Visible = showLog.Checked; };
-        stack.Controls.Add(showLog);
-        stack.Controls.Add(logTextBox);
+        logContainer.Child = logTextBox;
+
+        bool expanded = false;
+        var toggle = new TextBlock {
+            Text = "▸ 查看详细日志", FontSize = 12, Foreground = accentBrush,
+            Cursor = Cursors.Hand, Margin = new Thickness(2, 0, 0, 8)
+        };
+        toggle.MouseLeftButtonUp += delegate {
+            expanded = !expanded;
+            toggle.Text = expanded ? "▾ 隐藏详细日志" : "▸ 查看详细日志";
+            logContainer.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        };
+        contentHost.Children.Add(toggle);
+        contentHost.Children.Add(logContainer);
     }
 
-    void RenderFinishView(FlowLayoutPanel stack, int cw) {
-        if (progressBar != null) progressBar.Stop();
-        string appExe = Path.Combine(targetDir, "AgentRelayOffice.exe");
+    void RenderFinishView() {
+        string appExe = IOPath.Combine(targetDir, "AgentRelayOffice.exe");
         bool canLaunch = completedOk && File.Exists(appExe) && selectedAction != "uninstall";
 
-        stepTitleLabel.Text = completedOk ? "操作已完成" : "操作未完成";
-        stepSubLabel.Text = completedOk ? "所有步骤已自动核验" : "请确认工作室已关闭后重试";
+        headerTitle.Text = completedOk ? "操作已完成" : "操作未完成";
+        headerSub.Text = completedOk ? "所有步骤已自动核验" : "请确认工作室已关闭后重试";
 
-        var msg = MakeLabel(finalMessage, 9.4f, false, completedOk ? textPrimary : danger);
-        msg.MaximumSize = new Size(cw - 32, 0);
-        stack.Controls.Add(MakeCard(msg, new Padding(16, 14, 16, 14), cw, 56));
+        var statusCard = new Border {
+            CornerRadius = new CornerRadius(14),
+            Background = cardBrush,
+            BorderBrush = completedOk ? successBrush : dangerBrush,
+            BorderThickness = new Thickness(1.2),
+            Padding = new Thickness(16, 14, 16, 14),
+            Margin = new Thickness(0, 0, 0, 14)
+        };
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = new Border {
+            Width = 28, Height = 28, CornerRadius = new CornerRadius(14),
+            Background = completedOk ? successBrush : dangerBrush,
+            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left,
+            Child = VectorIcon(completedOk ? "M5 13l4 4L19 7" : "M12 8v4m0 4h.01", Brushes.White, 14, 2.3)
+        };
+        Grid.SetColumn(icon, 0);
+        row.Children.Add(icon);
+        var msg = new TextBlock {
+            Text = finalMessage, FontSize = 12.8, TextWrapping = TextWrapping.Wrap,
+            Foreground = completedOk ? textPrimary : dangerBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(msg, 1);
+        row.Children.Add(msg);
+        statusCard.Child = row;
+        contentHost.Children.Add(statusCard);
 
         if (canLaunch) {
-            var launchCheck = new CheckBox {
-                Text = "完成后立即启动 AgentRelay Office",
-                Checked = launchAfter,
-                AutoSize = true,
-                ForeColor = textPrimary,
-                Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
-                Margin = new Padding(0, 8, 0, 0)
-            };
-            launchCheck.CheckedChanged += delegate { launchAfter = launchCheck.Checked; };
-            stack.Controls.Add(launchCheck);
+            contentHost.Children.Add(MakeOptionCard(
+                "完成后立即启动 AgentRelay Office",
+                "将在默认浏览器打开全新 3D 工作台，请在控制台查看本地令牌。",
+                launchAfter, true, false, false,
+                delegate { launchAfter = !launchAfter; RenderStep(); }));
         }
     }
 
@@ -696,8 +823,8 @@ class OfficeSetup : Form {
 
         string target, data;
         try {
-            target = Path.GetFullPath(targetDir).TrimEnd('\\');
-            data = Path.GetFullPath(DefaultData).TrimEnd('\\');
+            target = IOPath.GetFullPath(targetDir).TrimEnd('\\');
+            data = IOPath.GetFullPath(DefaultData).TrimEnd('\\');
         } catch (Exception ex) {
             finalMessage = "路径无效：" + ex.Message;
             working = false; stepIndex = stepTitles.Length - 1; RenderStep(); return;
@@ -751,11 +878,11 @@ class OfficeSetup : Form {
                 } else if (selectedAction == "rollback") {
                     finalMessage = "已成功回退到上一版应用，世界数据未受影响。";
                 } else {
-                    finalMessage = "安装完成！启动后可在控制台获取本地 owner.json 令牌并进入全新的 3D 工作台。";
+                    finalMessage = "安装完成！点击“完成”即可启动工作室，并在控制台查看本地 owner.json 令牌。";
                 }
             } else {
-                string tail = string.IsNullOrWhiteSpace(logBuffer) ? "" : "\r\n详情：" + logBuffer.Trim();
-                if (tail.Length > 260) tail = "\r\n详情：" + tail.Substring(tail.Length - 240);
+                string tail = string.IsNullOrWhiteSpace(logBuffer) ? "" : "\n详情：" + logBuffer.Trim();
+                if (tail.Length > 260) tail = "\n详情：" + tail.Substring(tail.Length - 240);
                 finalMessage = "操作未完成，请先退出运行中的工作室并确认目录未被外部修改。" + tail;
             }
         } catch (Exception ex) {
@@ -773,7 +900,7 @@ class OfficeSetup : Form {
         if (working) return;
         int maxIdx = stepTitles.Length - 1;
         if (stepIndex == maxIdx) {
-            string appExe = Path.Combine(targetDir, "AgentRelayOffice.exe");
+            string appExe = IOPath.Combine(targetDir, "AgentRelayOffice.exe");
             if (completedOk && launchAfter && selectedAction != "uninstall" && File.Exists(appExe)) {
                 try {
                     Process.Start(new ProcessStartInfo(appExe) {
@@ -787,10 +914,8 @@ class OfficeSetup : Form {
         }
         if (stepIndex == maxIdx - 2) {
             if (maintenanceMode && selectedAction == "uninstall" && uninstallMode == 2) {
-                var confirm = MessageBox.Show(
-                    "确定要永久删除全部世界、项目与历史记录吗？\n目录：" + DefaultData,
-                    "二次确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                if (confirm != DialogResult.Yes) return;
+                if (MessageBox.Show("确定要永久删除全部世界、项目与历史记录吗？\n目录：" + DefaultData,
+                    "二次确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             }
             ExecuteCurrentAction();
             return;
@@ -799,165 +924,163 @@ class OfficeSetup : Form {
         RenderStep();
     }
 
-    void DrawSidebar(object sender, PaintEventArgs e) {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var bg = new SolidBrush(sidebarBg)) {
-            g.FillRectangle(bg, sidebarPanel.ClientRectangle);
-        }
-        var centerFmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        // Electric indigo logo pill
-        using (var badge = new SolidBrush(accent)) {
-            g.FillEllipse(badge, 24, 24, 34, 34);
-        }
-        using (var f = new Font("Segoe UI", 12.5f, FontStyle.Bold))
-        using (var wb = new SolidBrush(Color.White)) {
-            g.DrawString("◈", f, wb, new RectangleF(24, 23, 34, 34), centerFmt);
-        }
-        using (var tf = new Font("Segoe UI", 13.5f, FontStyle.Bold))
-        using (var tb = new SolidBrush(sidebarText)) {
-            g.DrawString("AgentRelay", tf, tb, 68, 22);
-        }
-        using (var vf = new Font("Segoe UI", 8.2f))
-        using (var vb = new SolidBrush(sidebarMuted)) {
-            g.DrawString("Office · " + AppVersion, vf, vb, 69, 45);
-        }
-        using (var lp = new Pen(sidebarLine, 1)) {
-            g.DrawLine(lp, 24, 78, sidebarPanel.Width - 24, 78);
-        }
-
-        if (stepTitles != null) {
-            int y = 104;
-            for (int i = 0; i < stepTitles.Length; i++) {
-                bool active = (i == stepIndex);
-                bool done = (i < stepIndex);
-                Color dotColor = done ? success : (active ? accent : sidebarLine);
-                using (var cb = new SolidBrush(dotColor)) {
-                    g.FillEllipse(cb, 26, y + 2, 22, 22);
-                }
-                if (!done && !active) {
-                    using (var pen = new Pen(Color.FromArgb(71, 85, 105), 1)) {
-                        g.DrawEllipse(pen, 26, y + 2, 22, 22);
-                    }
-                }
-                string mark = done ? "✓" : (i + 1).ToString();
-                using (var mf = new Font("Microsoft YaHei UI", 8.0f, FontStyle.Bold))
-                using (var mb = new SolidBrush(done || active ? Color.White : sidebarMuted)) {
-                    g.DrawString(mark, mf, mb, new RectangleF(26, y + 2, 22, 22), centerFmt);
-                }
-                using (var sf = new Font("Microsoft YaHei UI", 9.3f, active ? FontStyle.Bold : FontStyle.Regular))
-                using (var sb = new SolidBrush(active ? sidebarText : (done ? Color.FromArgb(203, 213, 225) : sidebarMuted))) {
-                    g.DrawString(stepTitles[i], sf, sb, 58, y + 3);
-                }
-                y += 44;
-            }
-        }
-        centerFmt.Dispose();
-
-        using (var ff = new Font("Microsoft YaHei UI", 8f))
-        using (var fb = new SolidBrush(sidebarMuted)) {
-            g.DrawString("仅限当前用户安装\r\n干净升级 · 零系统残留", ff, fb, 24, sidebarPanel.Height - 54);
-        }
-    }
-
     OfficeSetup() {
         isDark = DetectDarkTheme();
-        surfaceBg = isDark ? Color.FromArgb(11, 14, 20) : Color.FromArgb(243, 244, 248);
-        cardBg = isDark ? Color.FromArgb(20, 26, 38) : Color.White;
-        borderCol = isDark ? Color.FromArgb(42, 52, 72) : Color.FromArgb(226, 232, 240);
-        textPrimary = isDark ? Color.FromArgb(241, 245, 249) : Color.FromArgb(15, 23, 42);
-        textMuted = isDark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(100, 116, 139);
-        inputBg = isDark ? Color.FromArgb(15, 20, 30) : Color.FromArgb(248, 250, 252);
-        trackBg = isDark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240);
+        surfaceBrush = BrushFrom(isDark ? "#1F1E1D" : "#FAF9F5");
+        cardBrush = BrushFrom(isDark ? "#2A2927" : "#FFFFFF");
+        cardSelectedBrush = BrushFrom(isDark ? "#382C26" : "#F9EEE8");
+        borderBrush = BrushFrom(isDark ? "#3E3C39" : "#E5E2D9");
+        accentBrush = BrushFrom(isDark ? "#D97757" : "#C96442");
+        accentGrad = new LinearGradientBrush(ColorFrom("#C96442"), ColorFrom("#DF8462"), new Point(0, 0), new Point(1, 1));
+        accentGrad.Freeze();
+        textPrimary = BrushFrom(isDark ? "#F4F3EE" : "#141413");
+        textSecondary = BrushFrom(isDark ? "#D6D3C8" : "#3E3C37");
+        textMuted = BrushFrom(isDark ? "#9E9B91" : "#6D6B63");
+        inputBrush = BrushFrom(isDark ? "#232220" : "#F4F2EC");
+        trackBrush = BrushFrom(isDark ? "#3A3835" : "#E5E2D9");
 
-        Text = "AgentRelay Office · 安装向导";
-        Font = new Font("Microsoft YaHei UI", 9.5f);
-        ForeColor = textPrimary;
-        BackColor = surfaceBg;
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(780, 500);
+        Title = "AgentRelay Office · 安装向导";
+        FontFamily = new FontFamily("Microsoft YaHei UI");
+        Width = 840;
+        Height = 560;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ResizeMode = ResizeMode.NoResize;
 
-        // Two-column TableLayoutPanel guarantees ZERO overlap between sidebar and right shell!
-        var rootGrid = new TableLayoutPanel {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            BackColor = surfaceBg
-        };
-        rootGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 224f));
-        rootGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        rootGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        Controls.Add(rootGrid);
-
-        sidebarPanel = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
-        sidebarPanel.Paint += DrawSidebar;
-        rootGrid.Controls.Add(sidebarPanel, 0, 0);
-
-        var rightGrid = new TableLayoutPanel {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            Margin = new Padding(0),
-            Padding = new Padding(0),
-            BackColor = surfaceBg
-        };
-        rightGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 84f));
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        rightGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 68f));
-        rootGrid.Controls.Add(rightGrid, 1, 0);
-
-        var header = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = surfaceBg };
-        stepTitleLabel = new Label {
-            Location = new Point(28, 22), AutoSize = true,
-            Font = new Font("Microsoft YaHei UI", 14.5f, FontStyle.Bold), ForeColor = textPrimary
-        };
-        stepSubLabel = new Label {
-            Location = new Point(29, 53), AutoSize = true,
-            Font = new Font("Microsoft YaHei UI", 8.8f), ForeColor = textMuted
-        };
-        header.Controls.Add(stepTitleLabel);
-        header.Controls.Add(stepSubLabel);
-        header.Paint += delegate(object s, PaintEventArgs e) {
-            using (var pen = new Pen(borderCol, 1)) {
-                e.Graphics.DrawLine(pen, 28, header.Height - 1, header.Width - 28, header.Height - 1);
+        // Outer shadow frame padding
+        var outerPadding = new Grid { Margin = new Thickness(20) };
+        var windowBorder = new Border {
+            CornerRadius = new CornerRadius(20),
+            Background = surfaceBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            ClipToBounds = false,
+            Effect = new DropShadowEffect {
+                Color = ColorFrom("#020617"),
+                BlurRadius = 28,
+                ShadowDepth = 8,
+                Opacity = isDark ? 0.65 : 0.22
             }
         };
-        rightGrid.Controls.Add(header, 0, 0);
 
-        contentHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = surfaceBg };
-        rightGrid.Controls.Add(contentHost, 0, 1);
+        var mainGrid = new Grid();
+        mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+        mainGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var footer = new FlowLayoutPanel {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false,
-            Padding = new Padding(28, 16, 28, 14),
-            Margin = new Padding(0),
-            BackColor = surfaceBg
+        // Left warm charcoal branding sidebar (Claude aesthetic)
+        var sidebarGrad = new LinearGradientBrush(ColorFrom("#1B1A18"), ColorFrom("#262421"), new Point(0, 0), new Point(0.6, 1));
+        sidebarGrad.Freeze();
+        var sidebar = new Border {
+            CornerRadius = new CornerRadius(20, 0, 0, 20),
+            Background = sidebarGrad,
+            Padding = new Thickness(24, 28, 22, 24)
         };
-        footer.Paint += delegate(object s, PaintEventArgs e) {
-            using (var pen = new Pen(borderCol, 1)) {
-                e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
-            }
+        sidebar.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
         };
-        cancelBtn = MakeButton("取消", false, false);
-        cancelBtn.Click += delegate { if (!working) Close(); };
-        nextBtn = MakeButton("下一步", true, false);
-        nextBtn.Click += delegate { OnNext(); };
-        backBtn = MakeButton("上一步", false, false);
-        backBtn.Click += delegate { if (!working && stepIndex > 0) { stepIndex--; RenderStep(); } };
-        footer.Controls.Add(cancelBtn);
-        footer.Controls.Add(nextBtn);
-        footer.Controls.Add(backBtn);
-        rightGrid.Controls.Add(footer, 0, 2);
 
-        FormClosing += delegate(object s, FormClosingEventArgs e) { if (working) e.Cancel = true; };
+        var sideDock = new DockPanel { LastChildFill = true };
+
+        var brandRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 24) };
+        var logoBadge = new Border {
+            Width = 40, Height = 40, CornerRadius = new CornerRadius(12),
+            Background = new LinearGradientBrush(ColorFrom("#C96442"), ColorFrom("#E2936C"), new Point(0, 0), new Point(1, 1)),
+            Effect = new DropShadowEffect { Color = ColorFrom("#D97757"), BlurRadius = 14, ShadowDepth = 2, Opacity = 0.45 },
+            Child = VectorIcon("M12 3l8 9-8 9-8-9 8-9z", Brushes.White, 18, 2.0)
+        };
+        var brandTexts = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        brandTexts.Children.Add(new TextBlock {
+            Text = "AgentRelay", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Brushes.White
+        });
+        var verPill = new Border {
+            CornerRadius = new CornerRadius(8),
+            Background = BrushFrom("#1EFFFFFF"),
+            Padding = new Thickness(8, 2, 8, 2),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 3, 0, 0),
+            Child = new TextBlock { Text = "v" + AppVersion, FontSize = 10.5, Foreground = BrushFrom("#CBD5E1") }
+        };
+        brandTexts.Children.Add(verPill);
+        brandRow.Children.Add(logoBadge);
+        brandRow.Children.Add(brandTexts);
+        DockPanel.SetDock(brandRow, Dock.Top);
+        sideDock.Children.Add(brandRow);
+
+        var sideFoot = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        sideFoot.Children.Add(new TextBlock {
+            Text = "仅限当前用户安装", FontSize = 11.2, Foreground = BrushFrom("#94A3B8")
+        });
+        sideFoot.Children.Add(new TextBlock {
+            Text = "干净升级 · 零系统残留", FontSize = 11.2, Foreground = BrushFrom("#64748B"),
+            Margin = new Thickness(0, 2, 0, 0)
+        });
+        DockPanel.SetDock(sideFoot, Dock.Bottom);
+        sideDock.Children.Add(sideFoot);
+
+        stepperHost = new StackPanel { Margin = new Thickness(2, 6, 0, 0) };
+        sideDock.Children.Add(stepperHost);
+
+        sidebar.Child = sideDock;
+        Grid.SetColumn(sidebar, 0);
+        mainGrid.Children.Add(sidebar);
+
+        // Right content shell
+        var rightDock = new DockPanel { LastChildFill = true };
+
+        // Draggable custom top bar with chrome controls
+        var chromeBar = new Grid { Height = 40, Background = Brushes.Transparent, Margin = new Thickness(16, 8, 12, 0) };
+        chromeBar.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+            if (e.ButtonState == MouseButtonState.Pressed) DragMove();
+        };
+        var chromeBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        chromeBtns.Children.Add(MakeChromeButton("M5 12h14", delegate { WindowState = WindowState.Minimized; }));
+        chromeBtns.Children.Add(MakeChromeButton("M6 6l12 12M18 6L6 18", delegate { if (!working) Close(); }));
+        chromeBar.Children.Add(chromeBtns);
+        DockPanel.SetDock(chromeBar, Dock.Top);
+        rightDock.Children.Add(chromeBar);
+
+        var header = new StackPanel { Margin = new Thickness(32, 0, 32, 14) };
+        headerTitle = new TextBlock { FontSize = 21, FontWeight = FontWeights.Bold, Foreground = textPrimary };
+        headerSub = new TextBlock { FontSize = 12.6, Foreground = textMuted, Margin = new Thickness(0, 4, 0, 0) };
+        header.Children.Add(headerTitle);
+        header.Children.Add(headerSub);
+        DockPanel.SetDock(header, Dock.Top);
+        rightDock.Children.Add(header);
+
+        var footerBorder = new Border {
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(32, 14, 32, 18)
+        };
+        var footerRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        backBtn = MakePillButton("上一步", false, false, delegate { if (!working && stepIndex > 0) { stepIndex--; RenderStep(); } });
+        nextBtn = MakePillButton("下一步", true, false, delegate { OnNext(); });
+        cancelBtn = MakePillButton("取消", false, false, delegate { if (!working) Close(); });
+        footerRow.Children.Add(backBtn);
+        footerRow.Children.Add(nextBtn);
+        footerRow.Children.Add(cancelBtn);
+        footerBorder.Child = footerRow;
+        DockPanel.SetDock(footerBorder, Dock.Bottom);
+        rightDock.Children.Add(footerBorder);
+
+        contentHost = new StackPanel { Margin = new Thickness(32, 2, 32, 14) };
+        contentScroll = new ScrollViewer {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = contentHost
+        };
+        rightDock.Children.Add(contentScroll);
+
+        Grid.SetColumn(rightDock, 1);
+        mainGrid.Children.Add(rightDock);
+
+        windowBorder.Child = mainGrid;
+        outerPadding.Children.Add(windowBorder);
+        Content = outerPadding;
+
+        Closing += delegate(object s, System.ComponentModel.CancelEventArgs e) { if (working) e.Cancel = true; };
 
         RefreshStorageSnapshot();
         selectedAction = "install";
@@ -968,16 +1091,15 @@ class OfficeSetup : Form {
     [STAThread]
     static int Main(string[] args) {
         if (args.Length != 0) {
-            if (args.Length == 3 && args[1] == "--target" && Path.IsPathRooted(args[2])) {
+            if (args.Length == 3 && args[1] == "--target" && IOPath.IsPathRooted(args[2])) {
                 try { return Run(args[0], args[2]); } catch { return 1; }
             }
             string cmd = string.Join(" ", args);
             string ignored;
             try { return RunPayload(cmd, null, out ignored); } catch { return 1; }
         }
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new OfficeSetup());
+        var app = new Application();
+        app.Run(new OfficeSetup());
         return 0;
     }
 }

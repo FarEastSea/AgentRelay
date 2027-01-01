@@ -42,14 +42,7 @@ jobs:
         run: ./packaging/build_office.ps1
       - name: Verify packaged server without model accounts
         run: python -B -m tests.smoke.smoke_office_exe --commons --circle --runtime
-      - name: Hash executables
-        shell: pwsh
-        working-directory: artifacts/lab
-        run: |
-          Get-FileHash -Algorithm SHA256 -LiteralPath AgentRelaySetup.exe,AgentRelayOffice.exe |
-            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
-            Set-Content -Encoding ascii SHA256SUMS.txt
-      - name: Publish raw executables to GitHub Release
+      - name: Publish raw executables to GitHub Release using CHANGELOG notes
         shell: pwsh
         run: |
           $tag = "${{ github.event.inputs.tag }}"
@@ -61,10 +54,21 @@ jobs:
               $tag = "v$ver"
             }
           }
-          $flags = @("--title", "AgentRelay $tag", "--generate-notes")
+          $verNum = $tag.TrimStart("v")
+          $notesFile = "artifacts/release-notes.md"
+          $changelog = Get-Content -Raw -Encoding utf8 CHANGELOG.md
+          $pattern = "(?ms)^## \[" + [regex]::Escape($verNum) + "\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          $m = [regex]::Match($changelog, $pattern)
+          $flags = @("--title", "AgentRelay $tag")
+          if ($m.Success -and $m.Groups[1].Value.Trim()) {
+            $body = $m.Groups[1].Value.Trim() + "`n`n---`n完整记录见 [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/$tag/CHANGELOG.md)。`n"
+            Set-Content -Path $notesFile -Value $body -Encoding utf8
+            $flags += @("--notes-file", $notesFile)
+          } else {
+            $flags += "--generate-notes"
+          }
           if ($tag -match "-") { $flags += "--prerelease" }
           gh release create $tag `
             artifacts/lab/AgentRelaySetup.exe `
             artifacts/lab/AgentRelayOffice.exe `
-            artifacts/lab/SHA256SUMS.txt `
             @flags

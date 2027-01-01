@@ -85,13 +85,13 @@ export function createWorld(
  }
 
  // Theme-reactive architectural shell
- const mainSlab=box('#1e293b',0,-.36,0,20.2,.5,8.8,undefined,.12,'',1,false); mainSlab.receiveShadows=true
- const mainFloor=box('#e8ecf4',0,0,0,12,.14,8.2,undefined,.16,'',1,false); mainFloor.receiveShadows=true
- const cafeFloor=box('#dfe7f3',-7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); cafeFloor.receiveShadows=true
- const meetFloor=box('#e3e5f8',7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); meetFloor.receiveShadows=true
- const rug=box('#cbd5e1',0,.09,0,8.2,.03,6.2,undefined,.04,'',1,false); rug.receiveShadows=true
- const backWall=box('#f1f5f9',0,1.65,4.1,19.8,3.2,.24,undefined,.08,'',1,false); backWall.receiveShadows=true
- const trimBar=box('#4f46e5',0,3.28,4.1,19.8,.08,.3,undefined,.3,'#1e1b4b',1,false)
+ const mainSlab=box('#262421',0,-.36,0,20.2,.5,8.8,undefined,.12,'',1,false); mainSlab.receiveShadows=true
+ const mainFloor=box('#f0ede4',0,0,0,12,.14,8.2,undefined,.16,'',1,false); mainFloor.receiveShadows=true
+ const cafeFloor=box('#ece4d7',-7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); cafeFloor.receiveShadows=true
+ const meetFloor=box('#e8e6de',7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); meetFloor.receiveShadows=true
+ const rug=box('#e0c3b2',0,.09,0,8.2,.03,6.2,undefined,.04,'',1,false); rug.receiveShadows=true
+ const backWall=box('#f6f3eb',0,1.65,4.1,19.8,3.2,.24,undefined,.08,'',1,false); backWall.receiveShadows=true
+ const trimBar=box('#c96442',0,3.28,4.1,19.8,.08,.3,undefined,.3,'#7a3c28',1,false)
 
  // Architectural glass window bays
  for(const x of [-4,-1.3,1.4]){
@@ -102,7 +102,7 @@ export function createWorld(
  }
 
  // Center workspace desks (birchwood / clean titanium)
- const frame='#334155',deskTop='#d6c3a5',white='#f8fafc',indigo='#4f46e5',slate='#1e293b'
+ const frame='#3e3b36',deskTop='#d8bfa0',white='#faf8f3',indigo='#c96442',slate='#2b2926'
  for(const z of [-1.6,1.6]){
    const top=box(deskTop,0,.92,z,7.8,.13,1.08,undefined,.2)
    top.receiveShadows=true
@@ -110,7 +110,7 @@ export function createWorld(
    for(const x of [-3,-1.5,0,1.5,3]){
      box(frame,x,1.22,z,.1,.44,.08)
      box(slate,x,1.56,z,1.04,.66,.08,undefined,.28)
-     box('#38bdf8',x,1.56,z-.05,.92,.52,.03,undefined,.4,'#0c4a6e',1,false)
+     box('#e2b89a',x,1.56,z-.05,.92,.52,.03,undefined,.3,'#784126',1,false)
      box(white,x,1.02,z-.33,.72,.04,.22,undefined,.15,'',1,false)
    }
  }
@@ -118,9 +118,9 @@ export function createWorld(
  // Lounge coffee counter & meeting table
  for(const side of [-1,1]){
    const x=side*7.8
-   box(side<0?'#94a3b8':'#6366f1',x,1.65,3.95,3.1,1.65,.12,undefined,.14,side<0?'':'#1e1b4b',1,false)
+   box(side<0?'#a39b8f':'#c96442',x,1.65,3.95,3.1,1.65,.12,undefined,.14,side<0?'':'#5a2a1a',1,false)
    box(white,x,1.65,3.86,2.85,1.4,.06,undefined,.1,'',1,false)
-   for(let i=0;i<4;i++)box(side<0?'#6366f1':'#0ea5e9',x-.65+i*.44,1.45,3.78,.24,.22+i*.18,.06,undefined,.2,'',1,false)
+   for(let i=0;i<4;i++)box(side<0?'#d97757':'#5b8c67',x-.65+i*.44,1.45,3.78,.24,.22+i*.18,.06,undefined,.2,'',1,false)
    const tbl=box(deskTop,x,.86,0,1.18,.15,4.6,undefined,.2); tbl.receiveShadows=true
    for(const z of [-1.8,1.8])box(frame,x,.44,z,.68,.82,.16)
    for(const z of [-1.5,0,1.5]){
@@ -142,37 +142,37 @@ export function createWorld(
 
  function applyTheme(theme:'light'|'dark'){
    if(theme==='dark'){
-     scene.clearColor=new Color4(.043,.055,.078,1) // #0B0E14
-     skyLight.intensity=.52
-     skyLight.diffuse=Color3.FromHexString('#c7d2fe')
-     skyLight.groundColor=Color3.FromHexString('#0f172a')
-     sunLight.intensity=.95
-     sunLight.diffuse=Color3.FromHexString('#e0e7ff')
+     scene.clearColor=new Color4(.122,.118,.114,1) // #1F1E1D warm charcoal
+     skyLight.intensity=.56
+     skyLight.diffuse=Color3.FromHexString('#f5e8d8')
+     skyLight.groundColor=Color3.FromHexString('#1e1c1a')
+     sunLight.intensity=.92
+     sunLight.diffuse=Color3.FromHexString('#ffd9b3')
      scene.fogMode=Scene.FOGMODE_EXP2
-     scene.fogDensity=.013
-     scene.fogColor=Color3.FromHexString('#0b0e14')
-     mainFloor.material=getMat('#1e293b',.22)
-     cafeFloor.material=getMat('#172536',.22)
-     meetFloor.material=getMat('#1e1f3a',.22)
-     rug.material=getMat('#312e81',.06)
-     backWall.material=getMat('#161e2e',.1)
-     trimBar.material=getMat('#6366f1',.4,'#3730a3')
+     scene.fogDensity=.012
+     scene.fogColor=Color3.FromHexString('#1f1e1d')
+     mainFloor.material=getMat('#2d2b28',.18)
+     cafeFloor.material=getMat('#2f2a25',.18)
+     meetFloor.material=getMat('#2b2c2d',.18)
+     rug.material=getMat('#5a392d',.05)
+     backWall.material=getMat('#262422',.08)
+     trimBar.material=getMat('#d97757',.35,'#7a3c28')
    }else{
-     scene.clearColor=new Color4(.953,.957,.973,1) // #F3F4F8
-     skyLight.intensity=.95
-     skyLight.diffuse=Color3.FromHexString('#ffffff')
-     skyLight.groundColor=Color3.FromHexString('#cbd5e1')
+     scene.clearColor=new Color4(.980,.976,.961,1) // #FAF9F5 warm parchment
+     skyLight.intensity=.96
+     skyLight.diffuse=Color3.FromHexString('#fffdf8')
+     skyLight.groundColor=Color3.FromHexString('#d6cfc2')
      sunLight.intensity=.72
-     sunLight.diffuse=Color3.FromHexString('#fff7ed')
+     sunLight.diffuse=Color3.FromHexString('#fff3e0')
      scene.fogMode=Scene.FOGMODE_EXP2
      scene.fogDensity=.006
-     scene.fogColor=Color3.FromHexString('#f3f4f8')
-     mainFloor.material=getMat('#eef2f7',.18)
-     cafeFloor.material=getMat('#e2eaf5',.18)
-     meetFloor.material=getMat('#e6e8fb',.18)
-     rug.material=getMat('#cbd5e1',.05)
-     backWall.material=getMat('#f8fafc',.08)
-     trimBar.material=getMat('#4f46e5',.35,'#312e81')
+     scene.fogColor=Color3.FromHexString('#faf9f5')
+     mainFloor.material=getMat('#f0ede4',.16)
+     cafeFloor.material=getMat('#ece4d7',.16)
+     meetFloor.material=getMat('#e8e6de',.16)
+     rug.material=getMat('#e0c3b2',.05)
+     backWall.material=getMat('#f6f3eb',.08)
+     trimBar.material=getMat('#c96442',.3,'#7a3c28')
    }
  }
  applyTheme(options?.theme||'light')
@@ -265,8 +265,8 @@ export function createWorld(
      rig.halo.isVisible=!!selected||active
      const hMat=rig.halo.material as StandardMaterial
      hMat.alpha=selected?.75:.34
-     hMat.emissiveColor=Color3.FromHexString(selected?'#6366f1':'#10b981')
-     rig.bulb.material=getMat(active?'#10b981':color,.35,active?'#065f46':'')
+     hMat.emissiveColor=Color3.FromHexString(selected?'#d97757':'#5b8c67')
+     rig.bulb.material=getMat(active?'#5b8c67':color,.35,active?'#2e5438':'')
      rig.bubble.setEnabled(!!speaking)
    })
    Array.from(agents.keys()).forEach(id=>{

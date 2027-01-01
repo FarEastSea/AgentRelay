@@ -11,7 +11,7 @@ type Member={id:string,name:string,device:string,client:string}
 type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number}
 type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string},created:number}
 type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,reason:string}}
-const palette=['#6366f1','#0ea5e9','#10b981','#f59e0b','#ec4899']
+const palette=['#d97757','#5b8c67','#6e8199','#c4944e','#9b798f']
 const labels:Record<string,string>={circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
 
 function Room({people,select,theme,focusId}:{people:WorldMember[],select:(id:string)=>void,theme:ResolvedTheme,focusId:string}){

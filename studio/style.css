@@ -1,31 +1,31 @@
-/* AgentRelay Studio — From-scratch Porcelain / Midnight Slate + Electric Indigo Glass UI */
+/* AgentRelay Studio — Warm Parchment / Charcoal + Terracotta (Claude-inspired) Glass UI */
 
 :root {
-  --bg: #f3f4f8;
-  --bg-mesh: radial-gradient(circle at 12% 10%, rgba(99, 102, 241, 0.08), transparent 42%),
-             radial-gradient(circle at 88% 90%, rgba(14, 165, 233, 0.07), transparent 45%);
-  --glass: rgba(255, 255, 255, 0.78);
-  --glass-strong: rgba(255, 255, 255, 0.90);
+  --bg: #faf9f5;
+  --bg-mesh: radial-gradient(circle at 12% 10%, rgba(217, 119, 87, 0.08), transparent 44%),
+             radial-gradient(circle at 88% 90%, rgba(176, 137, 104, 0.08), transparent 46%);
+  --glass: rgba(255, 254, 251, 0.82);
+  --glass-strong: rgba(255, 255, 255, 0.94);
   --surface: #ffffff;
-  --surface-subtle: rgba(241, 245, 249, 0.85);
-  --input-bg: rgba(248, 250, 252, 0.92);
-  --text: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: rgba(79, 70, 229, 0.10);
-  --accent-ring: rgba(79, 70, 229, 0.24);
-  --success: #059669;
-  --warn: #d97706;
-  --danger: #dc2626;
-  --danger-soft: rgba(220, 38, 38, 0.10);
-  --border: rgba(15, 23, 42, 0.08);
-  --border-strong: rgba(15, 23, 42, 0.15);
-  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.09);
-  --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.13);
-  --blur: blur(20px) saturate(160%);
+  --surface-subtle: rgba(240, 238, 230, 0.85);
+  --input-bg: rgba(244, 242, 236, 0.92);
+  --text: #141413;
+  --text-secondary: #3e3c37;
+  --text-muted: #6d6b63;
+  --accent: #c96442;
+  --accent-hover: #b45535;
+  --accent-soft: rgba(201, 100, 66, 0.11);
+  --accent-ring: rgba(201, 100, 66, 0.24);
+  --success: #5b8c67;
+  --warn: #b7791f;
+  --danger: #b84232;
+  --danger-soft: rgba(184, 66, 50, 0.10);
+  --border: rgba(20, 20, 19, 0.09);
+  --border-strong: rgba(20, 20, 19, 0.16);
+  --shadow-sm: 0 2px 8px rgba(20, 20, 19, 0.05);
+  --shadow-md: 0 10px 30px rgba(20, 20, 19, 0.08);
+  --shadow-lg: 0 20px 50px rgba(20, 20, 19, 0.12);
+  --blur: blur(20px) saturate(145%);
   --r-xl: 20px;
   --r-lg: 14px;
   --r-md: 10px;
@@ -33,30 +33,30 @@
 }
 
 [data-theme="dark"] {
-  --bg: #0b0e14;
-  --bg-mesh: radial-gradient(circle at 14% 8%, rgba(99, 102, 241, 0.14), transparent 44%),
-             radial-gradient(circle at 86% 92%, rgba(56, 189, 248, 0.09), transparent 46%);
-  --glass: rgba(15, 20, 31, 0.76);
-  --glass-strong: rgba(19, 26, 40, 0.90);
-  --surface: #141b29;
-  --surface-subtle: rgba(30, 41, 59, 0.72);
-  --input-bg: rgba(11, 15, 24, 0.86);
-  --text: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --accent: #6366f1;
-  --accent-hover: #818cf8;
-  --accent-soft: rgba(99, 102, 241, 0.18);
-  --accent-ring: rgba(99, 102, 241, 0.34);
-  --success: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.16);
-  --border: rgba(148, 163, 184, 0.13);
-  --border-strong: rgba(148, 163, 184, 0.24);
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 12px 34px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.56);
+  --bg: #1f1e1d;
+  --bg-mesh: radial-gradient(circle at 14% 8%, rgba(217, 119, 87, 0.11), transparent 44%),
+             radial-gradient(circle at 86% 92%, rgba(168, 130, 96, 0.08), transparent 46%);
+  --glass: rgba(38, 37, 35, 0.80);
+  --glass-strong: rgba(45, 44, 41, 0.92);
+  --surface: #2a2927;
+  --surface-subtle: rgba(52, 50, 47, 0.78);
+  --input-bg: rgba(29, 28, 26, 0.90);
+  --text: #f4f3ee;
+  --text-secondary: #d6d3c8;
+  --text-muted: #9e9b91;
+  --accent: #d97757;
+  --accent-hover: #e48b6d;
+  --accent-soft: rgba(217, 119, 87, 0.18);
+  --accent-ring: rgba(217, 119, 87, 0.32);
+  --success: #79a885;
+  --warn: #d8a657;
+  --danger: #e06c58;
+  --danger-soft: rgba(224, 108, 88, 0.16);
+  --border: rgba(244, 243, 238, 0.11);
+  --border-strong: rgba(244, 243, 238, 0.21);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.26);
+  --shadow-md: 0 12px 34px rgba(0, 0, 0, 0.40);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.54);
 }
 
 * { box-sizing: border-box; }

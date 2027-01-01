@@ -44,6 +44,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 studio.close()
                 with spaces.lock:
                     spaces.studios.pop(world,None)
+                activity["running"]=False
                 activity["left"]=0
 
     from world_hub import Hub,Dispatch,Workspaces
@@ -129,6 +130,11 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         url:str=Field(min_length=8,max_length=512)
         sha256:str=Field(min_length=64,max_length=64)
 
+    class ClientPermissions(Body):
+        codex:bool|None=None
+        antigravity:bool|None=None
+        workbuddy:bool|None=None
+
     def bearer(authorization: str=Header("")):
         if not authorization.startswith("Bearer ") or len(authorization)<12:
             raise HTTPException(401)
@@ -143,17 +149,21 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         gate = threading.Lock()
         profile=board.path.parent/"desktop-node.json"
         members={"Codex":"codex","Antigravity":"antigravity","WorkBuddy":"workbuddy"}
-        activity={"running":False,"left":0,"reason":""}
+        activity={"running":False,"left":0,"done":0,"reason":""}
+        with board.tx() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS client_prefs(client TEXT PRIMARY KEY, inherit_auth INTEGER NOT NULL)")
+            saved={row[0]:bool(row[1]) for row in db.execute("SELECT client,inherit_auth FROM client_prefs").fetchall()}
+        import team as _team
+        _team.set_inherit_clients(saved)
 
         def process(token,projects):
             try:
-                deadline=time.monotonic()+1800
-                while activity["left"] and time.monotonic()<deadline:
+                while activity["running"]:
                     job=board.claim(token,projects=projects,stream=projects)
                     if job is None:
                         time.sleep(2)
                         continue
-                    activity["left"]-=1
+                    activity["done"]+=1
                     def pulse(stop,job):
                         while not stop.wait(60):
                             try:
@@ -179,6 +189,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             except Exception as exc:
                 activity["reason"]=type(exc).__name__
             finally:
+                activity["running"]=False
                 activity["running"]=False
                 activity["left"]=0
 
@@ -364,14 +375,35 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 if activity["running"] or current["busy"] or current["status"]=="active":
                     raise Conflict("Already running")
                 token=local_token()
-                activity.update(running=True,left=3,reason="")
+                activity.update(running=True,left=0,done=0,reason="")
                 threading.Thread(target=process,args=(token,projects),daemon=True).start()
             return {"ok":True}
 
         @app.post("/api/pause",dependencies=[Depends(admin)])
         def pause():
+            activity["running"]=False
             activity["left"]=0
             return {"ok":True}
+
+        @app.get("/api/clients/permissions",dependencies=[Depends(admin)])
+        def client_perms_get():
+            import team as _team
+            return _team.get_inherit_clients()
+
+        @app.post("/api/clients/permissions",dependencies=[Depends(admin)])
+        def client_perms_set(data:ClientPermissions):
+            import team as _team
+            updates={k:v for k,v in data.model_dump().items() if v is not None}
+            if updates:
+                with board.tx() as db:
+                    for client,flag in updates.items():
+                        db.execute(
+                            "INSERT INTO client_prefs(client,inherit_auth) VALUES(?,?) "
+                            "ON CONFLICT(client) DO UPDATE SET inherit_auth=excluded.inherit_auth",
+                            (client,1 if flag else 0),
+                        )
+                _team.set_inherit_clients(updates)
+            return _team.get_inherit_clients()
 
     @app.exception_handler(Conflict)
     @app.exception_handler(sqlite3.IntegrityError)

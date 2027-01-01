@@ -190,9 +190,10 @@ def workbuddy_result(result, expected=None):
     return sid,answer.strip()
 
 
-def workbuddy_request(project,prompt,sid=None,timeout=1800,*,profile='default'):
-    cmd = [*workbuddy_cmd(),"--print","--output-format","json",
-           "--permission-mode","plan","--tools","","--strict-mcp-config"]
+def workbuddy_request(project,prompt,sid=None,timeout=1800,*,profile='default',inherit_auth=False):
+    cmd = [*workbuddy_cmd(),"--print","--output-format","json"]
+    if not inherit_auth:
+        cmd.extend(["--permission-mode","plan","--tools","","--strict-mcp-config"])
     if sid:
         cmd.extend(["--resume",sid])
     result = subprocess.run(cmd, cwd=project,env=workbuddy_env(profile),input=prompt,

@@ -10,7 +10,7 @@ import type {WorldMember,WorldTag} from './world'
 type Member={id:string,name:string,device:string,client:string}
 type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number}
 type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string},created:number}
-type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,reason:string}}
+type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,done?:number,reason:string}}
 const palette=['#d97757','#5b8c67','#6e8199','#c4944e','#9b798f']
 const labels:Record<string,string>={circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
 
@@ -57,22 +57,53 @@ function App(){
  const [apiBase,setApiBase]=useState('')
  const [session,open]=useState({name:'default',secret:'',root:''})
  const themeState=useTheme()
- if(phone)return <MobileBoard close={()=>setPhone(false)} themeMode={themeState.mode} onCycleTheme={themeState.cycle}/>
+ if(phone)return <MobileBoard close={()=>setPhone(false)} apiBase={apiBase} themeMode={themeState.mode} onCycleTheme={themeState.cycle}/>
  return <Workspace phone={()=>setPhone(true)} key={session.name} session={session} open={open} apiBase={apiBase} setApiBase={setApiBase} themeState={themeState}/>
 }
 
 function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=>void,session:{name:string,secret:string,root:string},open:(s:typeof session)=>void,apiBase:string,setApiBase:(u:string)=>void,themeState:ReturnType<typeof useTheme>}){
  const [token,setToken]=useState(session.secret),[key,setKey]=useState(''),[issue,error]=useState('')
- const [tauriReady,setTauriReady]=useState(!('__TAURI_INTERNALS__' in window)||Boolean(apiBase))
+ const isTauri='__TAURI_INTERNALS__' in window
+ const [tauriReady,setTauriReady]=useState(!isTauri||Boolean(apiBase))
+
+ const enterLocalTauri=async()=>{
+   const internals=(window as any).__TAURI_INTERNALS__
+   if(!internals?.invoke)return
+   sessionStorage.removeItem('ar_signed_out')
+   error('')
+   const info=await internals.invoke('get_session') as {ready:boolean,url:string,token:string,error:string}
+   if(info?.ready&&info.url&&info.token){
+     setApiBase(info.url)
+     setToken(info.token)
+     open({name:'default',root:info.token,secret:info.token})
+   }else if(info?.error){
+     error(info.error)
+   }
+ }
+
+ const signOut=()=>{
+   try{sessionStorage.setItem('ar_signed_out','1')}catch{}
+   setToken('')
+   setKey('')
+   open({name:'default',secret:'',root:''})
+   set({members:[],events:[],tasks:[],devices:[]})
+   seq.current=0
+   pair('')
+   error('')
+   setSysOpen(false)
+ }
 
  useEffect(()=>{
    const internals=(window as any).__TAURI_INTERNALS__
    if(!internals?.invoke||(apiBase&&token)){setTauriReady(true);return}
+   const signedOut=(()=>{try{return sessionStorage.getItem('ar_signed_out')==='1'}catch{return false}})()
    internals.invoke('get_session').then((info:{ready:boolean,url:string,token:string,error:string})=>{
-     if(info?.ready&&info.url&&info.token){
+     if(info?.ready&&info.url){
        setApiBase(info.url)
-       setToken(info.token)
-       if(!session.root)open({...session,root:info.token,secret:info.token})
+       if(!signedOut&&info.token){
+         setToken(info.token)
+         if(!session.root)open({...session,root:info.token,secret:info.token})
+       }
      }else if(info?.error){
        error(info.error)
      }
@@ -83,7 +114,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [workFiles,allowFiles]=useState(false)
  const [sharing,share]=useState(false)
  const [tab,show]=useState(0),[draft,write]=useState(''),[names,choose]=useState<string[]>([])
- const [code,pair]=useState(''),[busy,lock]=useState(false)
+ const [code,pair]=useState(''),[pairKind,setPairKind]=useState<'node'|'mobile'>('node'),[pairTarget,setPairTarget]=useState(''),[copied,setCopied]=useState(''),[busy,lock]=useState(false)
  const [worlds,list]=useState<string[]>([]),[grant,permit]=useState(1)
  const [leftOpen,setLeftOpen]=useState(true)
  const [rightOpen,setRightOpen]=useState(true)
@@ -92,6 +123,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [sysOpen,setSysOpen]=useState(false)
  const [sysTab,setSysTab]=useState<'update'|'storage'>('update')
  const [updateInfo,setUpdateInfo]=useState<UpdateInfo|null>(null)
+ const [clientPerms,setClientPerms]=useState<Record<string,boolean>>({codex:false,antigravity:false,workbuddy:false,muse:true,doubao:true})
  const [serverMismatch,setServerMismatch]=useState(false)
  const initialVer=useRef('')
  const [isDesktop,setIsDesktop]=useState(()=>matchMedia('(min-width: 851px)').matches)
@@ -106,8 +138,21 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const root=session.root||token
  async function manage(body?:unknown){
    const res=await fetch(apiBase+'/api/worlds',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+root,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
-   if(!res.ok)throw Error('无法管理世界，请检查名称、权限或运行状态')
+   if(!res.ok){
+     if(res.status===422)throw Error('世界名称须以小写英文字母开头，仅含小写字母、数字、下划线或短横线')
+     if(res.status===409)throw Error('该世界已存在，或本机目录缺失/不匹配')
+     if(res.status===403)throw Error('所有者令牌无效')
+     throw Error('无法管理世界（'+res.status+'），请检查权限或运行状态')
+   }
    return res.json()
+ }
+ async function copyText(label:string,value:string){
+   try{
+     await navigator.clipboard.writeText(value)
+     setCopied(label);window.setTimeout(()=>setCopied(old=>old===label?'':old),1800)
+   }catch{
+     error('无法自动复制，请手动选中复制')
+   }
  }
  useEffect(()=>{if(root&&(!('__TAURI_INTERNALS__' in window)||apiBase))manage().then(d=>list([...d.worlds,...d.offline])).catch(()=>list([]))},[root,apiBase])
  function switchTo(name:string,action='select'){
@@ -135,6 +180,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  useEffect(()=>{
    if(!token||(('__TAURI_INTERNALS__' in window)&&!apiBase))return
    api('update/status').then(setUpdateInfo).catch(()=>{})
+   api('clients/permissions').then(d=>d&&setClientPerms(d)).catch(()=>{})
    let alive=true,timer:number,watch=''
    const controller=new AbortController()
    async function poll(){
@@ -173,6 +219,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        <button disabled={busy}>连接</button>
      </form>
      {issue&&<p className="error" style={{position:'static',transform:'none',borderRadius:'10px'}}>{issue}</p>}
+     {isTauri&&<button className="companion-entry" onClick={()=>{act(enterLocalTauri)}}>进入本机工作室</button>}
      <button className="companion-entry" onClick={phone}>使用手机配对码</button>
      <div className="login-tools">
        <small>跟随系统光暗主题</small>
@@ -208,7 +255,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        {worlds.length?<div className="worlds">
          <select aria-label="切换世界" disabled={busy} value={session.name} onChange={e=>switchTo(e.target.value)}>{worlds.map(w=><option key={w} value={w}>{w==='default'?'默认世界':w}</option>)}</select>
          <button disabled={busy} onClick={()=>switchTo(prompt('新世界名称，以小写英文开头，可用小写字母、数字、下划线和短横线')?.trim()||'','create')}>新建世界</button>
-         <button disabled={busy} onClick={()=>switchTo(prompt('已有世界名称')?.trim()||'','attach')}>接入</button>
+         <button disabled={busy} title="挂载本机已有的世界数据目录（不是节点或手机配对）" onClick={()=>switchTo(prompt('输入本机已有的世界目录名称（仅限挂载本地世界；配对节点或手机请打开右侧「节点」页）')?.trim()||'','attach')}>挂载世界</button>
          {session.name!=='default'&&<button disabled={busy} onClick={()=>{if(confirm('重启后不再自动载入这个世界，保留全部数据？'))switchTo(session.name,'detach')}}>移出</button>}
        </div>:<span>世界　/　{data.world||session.name}</span>}
      </div>
@@ -219,7 +266,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          {updateInfo?'v'+updateInfo.version:'更新与空间'}
        </button>
        <ThemeToggle mode={themeState.mode} onCycle={themeState.cycle}/>
-       <button onClick={()=>location.reload()}>退出登录</button>
+       <button onClick={signOut}>退出登录</button>
      </div>
    </header>
  )
@@ -249,10 +296,22 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        <span>{current?.goal||'让成员自己提出目标并组队'} →</span>
      </button>}
      {data.local&&<div className="local">
-       <span>{data.local.running?'本机 CLI · 还可领取 '+data.local.left+' 次':data.local.reason||'本机 CLI · 手动开启，每次最多执行 3 步'}</span>
+       <span>{data.local.running?'本机 CLI · 持续接单中（已领取 '+(data.local.done??0)+' 步）':data.local.reason||'本机 CLI · 手动开启，持续接单直至暂停'}</span>
        <label><input type="checkbox" checked={workFiles} disabled={!!data.local?.running} onChange={e=>allowFiles(e.target.checked)}/>领取工程并隔离测试</label>
+       <details className="client-auth">
+         <summary>沿用客户端已有授权</summary>
+         <div className="client-auth-list">
+           {([['codex','Codex'],['antigravity','Antigravity'],['workbuddy','WorkBuddy']] as const).map(([cid,cname])=>(
+             <label key={cid}><input type="checkbox" checked={!!clientPerms[cid]} onChange={e=>{
+               const next=e.target.checked
+               act(async()=>{const res=await api('clients/permissions',{[cid]:next});setClientPerms(res)})
+             }}/>{cname}</label>
+           ))}
+         </div>
+         <small>勾选后不再附加只读/忽略配置参数，权限交由各客户端内已配置的授权管理。Muse / 豆包等云端运行时默认沿用其自身完整环境，无需本地目录配置。</small>
+       </details>
        <button disabled={busy||studio?.status==='active'||studio?.busy} onClick={()=>act(async()=>{
-         if(!data.local?.running&&!confirm('将在 30 分钟内领取最多 3 步本机待办，包含已排队的任务。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
+         if(!data.local?.running&&!confirm('将持续领取本机待办直至手动点击「暂停领取」。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
          await api(data.local?.running?'pause':workFiles?'local?projects=true':'local',{})
        })}>{data.local.running?'暂停领取':'启用本机协作'}</button>
      </div>}
@@ -320,23 +379,56 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
            if(['retry','cancel'].includes(action)&&!confirm('已核对原任务结果？已启动的官方调用可能仍在运行。'))return
            const feedback=action==='revise'?prompt('返工意见（可选）'):'';if(feedback===null)return
            await api('work/'+t.id,{version:t.version,action,feedback})})}>{labels[action]}</button>)}</article>)}
-       {tab===2&&<><article><b>连接节点</b><p>在可信设备启动 worker 后输入一次性配对码。配对码 5 分钟内有效。</p>
+       {tab===2&&(()=>{
+         const endpoint=apiBase||location.origin
+         const isLoopback=/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/|$)/i.test(endpoint)
+         const worldFlag=session.name!=='default'?' --remote-world '+session.name:''
+         const pairCmd=`python -B app/office.py pair --url ${endpoint} --data .agentrelay-node${worldFlag} --member 成员名=codex`
+         const workCmd=`python -B app/office.py worker --url ${endpoint} --data .agentrelay-node${worldFlag} --member 成员名=codex`
+         return <><article><b>连接节点 / 手机</b>
+         <div className="pair-endpoint"><span>当前地址</span><code>{endpoint}</code><button type="button" className="mini-copy" onClick={()=>copyText('url',endpoint)}>{copied==='url'?'已复制':'复制'}</button></div>
+         {isLoopback&&<div className="pair-warn">当前是本机协调中心，仅限本机访问。跨设备或手机配对请在浏览器打开公网/NAS 协调中心（例如 HTTPS 地址）后再生成配对码。</div>}
+         <p>选择权限并生成一次性配对码（5 分钟内有效，仅可使用一次）。</p>
          <select aria-label="配对及重连权限" value={grant} onChange={e=>permit(Number(e.target.value))}>{grants.map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
-         <button disabled={grant>=8} onClick={()=>act(async()=>{const n=prompt('设备名称');if(n)pair((await api('codes',{name:n,rights:grant})).code)})}>生成配对码</button>
-         <button disabled={![1,3,9,27].includes(grant)||busy} onClick={()=>act(async()=>{const n=prompt('手机显示名');if(n)pair((await api('codes',{name:n,rights:grant,mobile:true})).code)})}>生成手机配对码</button>
-         <small>手机默认仅可查看白板。选择任务权限会公开本世界任务及交付内容，派单权限还可触发已授权节点的官方调用。使用同一 HTTPS 地址，选择「使用手机配对码」，输入世界名和配对码。最长 8 小时。</small>
-         {code&&<div className="pair-secret"><p>{code}</p><button onClick={()=>pair('')}>隐藏配对码</button></div>}</article>
+         <div className="pair-actions">
+           <button disabled={grant>=8} onClick={()=>act(async()=>{const n=prompt('设备名称（例如：主力机 / 云端节点）');if(n){const r=await api('codes',{name:n,rights:grant});setPairKind('node');setPairTarget(n);pair(r.code)}})}>生成节点配对码</button>
+           <button disabled={![1,3,9,27].includes(grant)||busy} onClick={()=>act(async()=>{const n=prompt('手机显示名');if(n){const r=await api('codes',{name:n,rights:grant,mobile:true});setPairKind('mobile');setPairTarget(n);pair(r.code)}})}>生成手机配对码</button>
+         </div>
+         <small>手机默认仅查看白板；勾选任务/派单权限会公开本世界任务并允许触发已授权节点的调用。最长有效 8 小时。</small>
+         {code&&<div className="pair-secret">
+           <div className="pair-secret-head"><strong>{pairKind==='mobile'?'手机配对码':'节点配对码'}{pairTarget?' · '+pairTarget:''}</strong><button type="button" className="mini-copy" onClick={()=>copyText('code',code)}>{copied==='code'?'已复制':'复制配对码'}</button></div>
+           <p className="pair-code">{code}</p>
+           {pairKind==='mobile'?(
+             <ol className="pair-steps">
+               <li>手机浏览器打开：<code>{endpoint}</code></li>
+               <li>点击登录页「使用手机配对码」</li>
+               <li>世界名称填 <code>{session.name}</code>，粘贴上方配对码进入</li>
+             </ol>
+           ):(
+             <ol className="pair-steps">
+               <li>在目标设备的 AgentRelay 目录运行配对命令，按提示粘贴上方配对码（可选客户端：<code>codex</code> / <code>antigravity</code> / <code>workbuddy</code> / <code>muse</code> / <code>doubao</code>）：
+                 <div className="cmd-box"><code>{pairCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('pair',pairCmd)}>{copied==='pair'?'已复制':'复制'}</button></div>
+               </li>
+               <li>配对完成后启动接单进程：
+                 <div className="cmd-box"><code>{workCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('work',workCmd)}>{copied==='work'?'已复制':'复制'}</button></div>
+               </li>
+             </ol>
+           )}
+           <button type="button" onClick={()=>{pair('');setPairTarget('')}}>隐藏配对码</button>
+         </div>}</article>
          <article><b>空间维护</b><p>查看数据库、传输缓存与临时残余，一键安全清理。</p>
            <button onClick={()=>{setSysTab('storage');setSysOpen(true)}}><Icon.Trash/> 打开空间清理</button></article>
          {data.devices.map(d=><article key={d.id}><b>{d.name}</b><p>{d.active===1?'已配对':'已撤销'}</p>{!d.mobile&&d.active===-1&&d.name!=='本机 CLI'&&data.members.some(m=>m.device===d.id)&&<>
            <p>{data.members.filter(m=>m.device===d.id).map(m=>m.name+'='+m.client).join(' · ')}</p>
            <button disabled={busy||grant>=8} onClick={()=>act(async()=>{
-             if(confirm('沿用原成员身份，授予「'+grants.find(([v])=>v===grant)?.[1]+'」？使用新的设备配置目录，旧凭据不会恢复。'))
-               pair((await api('rejoin/'+d.id,{rights:grant})).code)
+             if(confirm('沿用原成员身份，授予「'+grants.find(([v])=>v===grant)?.[1]+'」？使用新的设备配置目录，旧凭据不会恢复。')){
+               const r=await api('rejoin/'+d.id,{rights:grant});setPairKind('node');setPairTarget(d.name+'（重连）');pair(r.code)
+             }
            })}>生成重连码</button></>}{d.active===1&&<select disabled={busy} aria-label={d.name+'权限'} value={d.rights} onChange={e=>{
              const rights=Number(e.target.value)
              if(confirm('修改该设备权限？关闭任务权限将中止任务交接并转为待核查。'))act(()=>api('access/'+d.id,{rights,revision:d.revision}))
-           }}>{grants.filter(([v])=>d.mobile?v<4||v>=8:v<8).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>)}</>}
+           }}>{grants.filter(([v])=>d.mobile?v<4||v>=8:v<8).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>)}</>
+       })()}
        {((tab===0&&!data.events.length)||(tab===1&&!data.tasks.length))&&<article>暂无记录</article>}
      </div>
    </>

@@ -3,7 +3,7 @@ import {ThemeToggle,type ThemeMode} from './ui'
 
 type Message={seq:number,author:string,text:string,own:boolean}
 type Session={name:string,token:string,expires:number,rights:number}
-export function MobileBoard({close,themeMode,onCycleTheme}:{close:()=>void,themeMode?:ThemeMode,onCycleTheme?:()=>void}){
+export function MobileBoard({close,apiBase='',themeMode,onCycleTheme}:{close:()=>void,apiBase?:string,themeMode?:ThemeMode,onCycleTheme?:()=>void}){
  const [world,setWorld]=useState('default'),[code,setCode]=useState('')
  const [session,setSession]=useState<Session>(),[messages,setMessages]=useState<Message[]>([])
  const [text,edit]=useState(''),[busy,lock]=useState(false),[issue,error]=useState('')
@@ -13,7 +13,7 @@ export function MobileBoard({close,themeMode,onCycleTheme}:{close:()=>void,theme
  async function api(path:string,body?:object,signal?:AbortSignal){
    const headers:Record<string,string>={'Content-Type':'application/json','X-AgentRelay-World':world.trim()}
    if(session)headers.Authorization='Bearer '+session.token
-   const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,signal,body:body?JSON.stringify(body):undefined})
+   const r=await fetch(apiBase+'/api/'+path,{method:body?'POST':'GET',headers,signal,body:body?JSON.stringify(body):undefined})
    if(!r.ok)throw Error(String(r.status))
    return r.json()
  }

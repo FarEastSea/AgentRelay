@@ -13,6 +13,33 @@ import invite_store
 from edit_scope import FileSet
 
 AGENTS = ("antigravity","codex","workbuddy","muse","doubao")
+LOCAL_AUTH_CLIENTS = ("codex","antigravity","workbuddy")
+_INHERIT_AUTH = {"codex": False, "antigravity": False, "workbuddy": False, "muse": True, "doubao": True}
+
+
+def set_inherit_clients(mapping):
+    for name in LOCAL_AUTH_CLIENTS:
+        if name in mapping:
+            _INHERIT_AUTH[name] = bool(mapping[name])
+
+
+def get_inherit_clients():
+    return {
+        **{name: bool(_INHERIT_AUTH.get(name, False)) for name in LOCAL_AUTH_CLIENTS},
+        "muse": True,
+        "doubao": True,
+    }
+
+
+def inherits_auth(agent):
+    if agent in ("muse", "doubao"):
+        return True
+    raw_env = os.getenv("AGENTRELAY_INHERIT_AUTH", "").strip().lower()
+    if raw_env:
+        allowed = {part.strip() for part in raw_env.split(",") if part.strip()}
+        if "*" in allowed or agent in allowed:
+            return True
+    return bool(_INHERIT_AUTH.get(agent, False))
 
 
 def ask(project,agent,prompt):
@@ -32,13 +59,17 @@ def run_assignment(project,agent,prompt):
     if agent not in AGENTS:
         raise ValueError("Unknown agent")
     prompt = wrap_untrusted_context(prompt)
+    inherit = inherits_auth(agent)
     if agent in ("muse","doubao"):
         return _run_configurable_agent(project,agent,prompt)
     if agent=="workbuddy":
-        return clients.workbuddy_request(project,prompt,timeout=185)[1]
+        return clients.workbuddy_request(project,prompt,timeout=185,inherit_auth=inherit)[1]
     if agent=="codex":
-        return subprocess.run([clients.codex_exe(),"exec","--ignore-user-config","--ephemeral","--sandbox",
-                               "read-only","--skip-git-repo-check","-"],cwd=project,input=prompt,
+        cmd = [clients.codex_exe(),"exec"]
+        if not inherit:
+            cmd.extend(["--ignore-user-config","--ephemeral","--sandbox","read-only"])
+        cmd.extend(["--skip-git-repo-check","-"])
+        return subprocess.run(cmd,cwd=project,input=prompt,
                               encoding="utf8",capture_output=True,check=True,timeout=185,
                               creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)).stdout.strip()
     import acp_client

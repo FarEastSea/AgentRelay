@@ -75,7 +75,7 @@ jobs:
           if ($nsisFiles.Count -eq 0) {
             throw "No Tauri 2 NSIS installer (.exe) found."
           }
-          $assetPaths = $nsisFiles | ForEach-Object { $_.FullName }
+          $assetPaths = @($nsisFiles | ForEach-Object { $_.FullName })
           $verNum = $tag.TrimStart("v")
           $notesFile = "artifacts/release-notes.md"
           $changelog = Get-Content -Raw -Encoding utf8 CHANGELOG.md

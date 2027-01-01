@@ -206,6 +206,40 @@ class TestMaintenance(unittest.TestCase):
                     self.assertNotIn("No tools, shell, network", sent)
                     self.assertIn("<untrusted_context>\nping\n</untrusted_context>", sent)
 
+    def test_inherit_client_auth_flags(self):
+        import clients
+        import team
+
+        prev = team.get_inherit_clients()
+        try:
+            team.set_inherit_clients({"codex": False, "workbuddy": False})
+            with patch("team.clients.codex_exe", return_value="codex"), patch("team.subprocess.run") as mock_run:
+                mock_run.return_value.stdout = "ok"
+                team.run_assignment(".", "codex", "hi")
+                cmd = mock_run.call_args.args[0]
+                self.assertIn("--ignore-user-config", cmd)
+                self.assertIn("--sandbox", cmd)
+
+            team.set_inherit_clients({"codex": True, "workbuddy": True})
+            with patch("team.clients.codex_exe", return_value="codex"), patch("team.subprocess.run") as mock_run:
+                mock_run.return_value.stdout = "ok"
+                team.run_assignment(".", "codex", "hi")
+                cmd = mock_run.call_args.args[0]
+                self.assertNotIn("--ignore-user-config", cmd)
+                self.assertNotIn("--sandbox", cmd)
+
+            with patch("clients.workbuddy_cmd", return_value=["wb"]), patch("clients.workbuddy_env", return_value={}), patch("clients.subprocess.run") as mock_run, patch("clients.workbuddy_result", return_value=("s1", "ok")):
+                clients.workbuddy_request(".", "hi", inherit_auth=False)
+                self.assertIn("--permission-mode", mock_run.call_args.args[0])
+                clients.workbuddy_request(".", "hi", inherit_auth=True)
+                self.assertNotIn("--permission-mode", mock_run.call_args.args[0])
+                self.assertNotIn("--tools", mock_run.call_args.args[0])
+
+            self.assertTrue(team.inherits_auth("muse"))
+            self.assertTrue(team.inherits_auth("doubao"))
+        finally:
+            team.set_inherit_clients(prev)
+
     def test_github_release_manifest_parse(self):
         sha = "a" * 64
         sample = {

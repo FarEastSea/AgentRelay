@@ -150,6 +150,10 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     class RemoteStart(Body):
         projects:bool=False
 
+    class RemoteEndpoints(Body):
+        urls:list[str]
+        preferred:str="auto"
+
     class MemberMode(Body):
         mode:str=Field(pattern="^(collab|autonomous)$")
 
@@ -181,8 +185,58 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         remote_stop=threading.Event()
         remote_state={"running":False,"done":0,"projects":False,"reason":""}
 
+        def _normalize_origin(raw_url):
+            clean=str(raw_url or "").strip().rstrip("/")
+            ep=urlsplit(clean)
+            if (ep.scheme!="https" and not (ep.scheme=="http" and
+                    ep.hostname in ("127.0.0.1","localhost","::1"))) or ep.username is not None or ep.path or ep.query or ep.fragment or not ep.hostname:
+                raise HTTPException(422,"远端地址必须为纯 HTTPS 源（如 https://relay.example.com），不能含路径")
+            return clean
+
+        def _probe_best_url(urls, preferred="auto"):
+            import concurrent.futures
+            import httpx
+            candidates=[u for u in urls if u]
+            if not candidates:
+                return ""
+            if preferred and preferred!="auto" and preferred in candidates:
+                return preferred
+
+            def probe(u):
+                t0=time.monotonic()
+                for te in (False, True) if _use_system_proxy(u) else (False,):
+                    try:
+                        with httpx.Client(trust_env=te,timeout=3.5) as client:
+                            r=client.get(u+"/api/health")
+                            if r.status_code==200 and r.json()=={"ok":True}:
+                                return (time.monotonic()-t0, u)
+                    except Exception:
+                        continue
+                return None
+
+            ranked=[]
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,len(candidates))) as pool:
+                for hit in pool.map(probe,candidates):
+                    if hit is not None:
+                        ranked.append(hit)
+            if not ranked:
+                return candidates[0]
+            ranked.sort(key=lambda item:item[0])
+            return ranked[0][1]
+
+        def _remote_urls(raw):
+            urls=[]
+            primary=str(raw.get("url") or "").strip().rstrip("/")
+            if primary:
+                urls.append(primary)
+            for item in raw.get("urls") or []:
+                u=str(item or "").strip().rstrip("/")
+                if u and u not in urls:
+                    urls.append(u)
+            return urls
+
         def remote_summary():
-            info={"paired":False,"url":"","world":"default","worlds":[],"members":{}}
+            info={"paired":False,"url":"","urls":[],"preferred":"auto","world":"default","worlds":[],"members":{}}
             if remote_profile.is_file():
                 try:
                     raw=json.loads(remote_profile.read_text("utf8"))
@@ -192,6 +246,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                         info={
                             "paired":True,
                             "url":str(raw["url"]),
+                            "urls":_remote_urls(raw),
+                            "preferred":str(raw.get("preferred","auto")),
                             "world":w,
                             "worlds":[str(x) for x in ws],
                             "members":dict(raw["members"]),
@@ -203,11 +259,16 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         def remote_loop(projects):
             import httpx
             try:
-                raw=json.loads(remote_profile.read_text("utf8"))
                 while not remote_stop.is_set():
+                    raw=json.loads(remote_profile.read_text("utf8"))
+                    urls=_remote_urls(raw)
+                    active_url=_probe_best_url(urls,raw.get("preferred","auto"))
+                    if active_url and active_url!=raw.get("url"):
+                        raw["url"]=active_url
+                        write_private(remote_profile,raw)
                     try:
                         count=_worker(
-                            raw["url"],remote_profile,raw["members"],
+                            active_url,remote_profile,raw["members"],
                             rounds=1,wait=8,code=None,ca=None,
                             remote_world=raw.get("remote_world","default"),
                             projects=projects,
@@ -222,8 +283,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                         remote_state["reason"]=f"远端返回 HTTP {exc.response.status_code}，正在重试"
                         remote_stop.wait(3)
                     except httpx.TransportError:
-                        remote_state["reason"]="暂无法连接远端，正在重试"
-                        remote_stop.wait(3)
+                        remote_state["reason"]="当前线路异常，正在尝试切换备用地址"
+                        remote_stop.wait(2)
                     except Exception as exc:
                         remote_state["reason"]=f"{type(exc).__name__}"
                         break
@@ -495,6 +556,9 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 import httpx
                 try:
                     raw=json.loads(remote_profile.read_text("utf8"))
+                    active_url=_probe_best_url(_remote_urls(raw),raw.get("preferred","auto"))
+                    if active_url:
+                        raw["url"]=active_url
                     headers={"Authorization":"Bearer "+raw["token"]}
                     if raw.get("remote_world","default")!="default":
                         headers["X-AgentRelay-World"]=raw["remote_world"]
@@ -513,6 +577,30 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                         write_private(remote_profile,raw)
                 except Exception:
                     pass
+            return remote_summary()
+
+        @app.post("/api/remote/endpoints",dependencies=[Depends(admin)])
+        def remote_endpoints_set(data:RemoteEndpoints):
+            if not remote_profile.is_file():
+                raise Conflict("请先配对远端协调中心")
+            cleaned=[]
+            for item in data.urls:
+                u=_normalize_origin(item)
+                if u not in cleaned:
+                    cleaned.append(u)
+            if not cleaned:
+                raise HTTPException(422,"请至少保留一个有效的协调中心地址")
+            preferred=data.preferred.strip().rstrip("/") or "auto"
+            if preferred!="auto":
+                preferred=_normalize_origin(preferred)
+                if preferred not in cleaned:
+                    cleaned.append(preferred)
+            raw=json.loads(remote_profile.read_text("utf8"))
+            raw["urls"]=cleaned
+            raw["preferred"]=preferred
+            raw["url"]=_probe_best_url(cleaned,preferred)
+            write_private(remote_profile,raw)
+            remote_state["reason"]=""
             return remote_summary()
 
         @app.post("/api/remote/pair",dependencies=[Depends(admin)])

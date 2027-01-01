@@ -68,7 +68,7 @@ function permBadges(rights:number,mobile?:boolean){
   if(mobile&&(rights&16))out.push('派单验收')
   return out
 }
-type RemoteInfo={paired:boolean,url:string,world:string,worlds?:string[],members:Record<string,string>,running:boolean,done:number,projects:boolean,reason:string}
+type RemoteInfo={paired:boolean,url:string,urls?:string[],preferred?:string,world:string,worlds?:string[],members:Record<string,string>,running:boolean,done:number,projects:boolean,reason:string}
 
 function App(){
  const [phone,setPhone]=useState(false)
@@ -139,6 +139,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [remoteInfo,setRemoteInfo]=useState<RemoteInfo|null>(null)
  const [rUrl,setRUrl]=useState('')
  const [rCode,setRCode]=useState('')
+ const [altUrl,setAltUrl]=useState('')
  const [addName,setAddName]=useState('')
  const [addClient,setAddClient]=useState('codex')
  const [devAddName,setDevAddName]=useState<Record<string,string>>({})
@@ -440,7 +441,28 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          {data.local&&<article className="remote-card"><b>接入远程 / NAS 工作室</b>
            {remoteInfo?.paired?(
              <>
-               <div className="pair-endpoint"><span>已配对</span><code>{remoteInfo.url}</code></div>
+               <div className="pair-endpoint"><span>当前线路</span><code>{remoteInfo.url}</code></div>
+               <div className="field-group" style={{margin:'6px 0'}}>
+                 <label style={{display:'block',fontSize:'11px',color:'var(--text-tertiary)',marginBottom:'3px'}}>站点线路（支持多地址自动测速切换）</label>
+                 <select aria-label="选择站点线路" value={remoteInfo.preferred||'auto'} onChange={e=>{
+                   const nextPref=e.target.value
+                   const urls=remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]
+                   act(async()=>{setRemoteInfo(await api('remote/endpoints',{urls,preferred:nextPref}))})
+                 }}>
+                   <option value="auto">自动优选最快可达线路</option>
+                   {(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]).map(u=>(
+                     <option key={u} value={u}>{u}</option>
+                   ))}
+                 </select>
+                 <div className="remote-member-row" style={{marginTop:'5px',gridTemplateColumns:'minmax(0,1fr) auto'}}>
+                   <input placeholder="添加备用地址（如 https://relay.example.com）" value={altUrl} onChange={e=>setAltUrl(e.target.value)}/>
+                   <button type="button" className="mini-copy" disabled={busy||!altUrl.trim()} onClick={()=>act(async()=>{
+                     const urls=[...(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]),altUrl.trim()]
+                     setRemoteInfo(await api('remote/endpoints',{urls,preferred:remoteInfo.preferred||'auto'}))
+                     setAltUrl('')
+                   })}>添加线路</button>
+                 </div>
+               </div>
                <div className="field-group" style={{margin:'6px 0'}}>
                  <label style={{display:'block',fontSize:'11px',color:'var(--text-tertiary)',marginBottom:'3px'}}>已接入世界（配对成功后由服务端自动返回）</label>
                  <select aria-label="选择已接入世界" value={remoteInfo.world} onChange={e=>{
@@ -491,7 +513,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
              <>
                <p>只需填写协调中心地址与配对码即可完成鉴权配对；配对成功后会自动加载世界列表并让你选择要接入的本机 Agent。</p>
                <div className="remote-form">
-                 <input placeholder="协调中心地址（如 https://relay.xitangxila.ccwu.cc）" value={rUrl} onChange={e=>setRUrl(e.target.value)}/>
+                 <input placeholder="协调中心地址（如 https://relay.example.com）" value={rUrl} onChange={e=>setRUrl(e.target.value)}/>
                  <input type="password" placeholder="粘贴设备配对码" autoComplete="off" value={rCode} onChange={e=>setRCode(e.target.value)}/>
                  <button disabled={busy||!rUrl.trim()||!rCode.trim()} onClick={()=>act(async()=>{
                    const res=await api('remote/pair',{url:rUrl.trim(),code:rCode.trim(),members:{}})

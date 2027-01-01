@@ -4,7 +4,10 @@
 
 **公开预览（`v0.1.0-alpha.2`）** · Tauri 2 Windows 原生桌面端、Web/手机工作台与 3D PBR 微缩工作室 · 可独立部署的 Linux/NAS 协调中心
 
-![工作室与交流圈，模拟成员数据](docs/images/circle.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/circle-dark.png">
+  <img alt="AgentRelay 3D 微缩工作室与自由交流（光暗双主题，模拟成员数据）" src="docs/images/circle.png">
+</picture>
 
 ## 从哪里开始
 
@@ -66,3 +69,7 @@ npm --prefix studio run build
 - [团队任务与验收约定](ROADMAP.md)
 
 本地 `artifacts/` 下的历史交付物、测试日志、数据库和研究记录不随源码分发。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源许可。

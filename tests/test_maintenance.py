@@ -15,8 +15,115 @@ class TestMaintenance(unittest.TestCase):
     def test_version_compare(self):
         self.assertTrue(app_maintenance.is_newer("0.2.0", "0.2.0-preview"))
         self.assertTrue(app_maintenance.is_newer("0.3.0-preview", "0.2.9"))
+        self.assertTrue(app_maintenance.is_newer("0.1.0-alpha.10", "0.1.0-alpha.2"))
         self.assertFalse(app_maintenance.is_newer("0.2.0-preview", "0.2.0-preview"))
         self.assertFalse(app_maintenance.is_newer("0.1.9", "0.2.0-preview"))
+
+    def test_select_release_list(self):
+        releases = [
+            {"tag_name": "v0.1.0-alpha.3", "draft": True, "prerelease": True},
+            {"tag_name": "v0.1.0-alpha.2", "draft": False, "prerelease": True},
+            {"tag_name": "v0.1.0-alpha.1", "draft": False, "prerelease": True},
+            {"tag_name": "v0.0.9", "draft": False, "prerelease": False},
+        ]
+        self.assertEqual(app_maintenance._select_release(releases, "0.1.0-alpha.1")["tag_name"], "v0.1.0-alpha.2")
+        self.assertEqual(app_maintenance._select_release(releases, "0.0.8")["tag_name"], "v0.0.9")
+
+    def test_github_release_manifest_parse_prefers_tauri_nsis(self):
+        sha = "a" * 64
+        sha_old = "b" * 64
+        sample = {
+            "tag_name": "v0.1.0-alpha.2",
+            "body": "Release notes",
+            "assets": [
+                {
+                    "name": "AgentRelaySetup.exe",
+                    "browser_download_url": "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.2/AgentRelaySetup.exe",
+                    "digest": "sha256:" + sha_old,
+                    "size": 100,
+                },
+                {
+                    "name": "AgentRelay_0.1.0-alpha.2_x64-setup.exe.sig",
+                    "browser_download_url": "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.2/AgentRelay_0.1.0-alpha.2_x64-setup.exe.sig",
+                    "digest": "sha256:" + sha_old,
+                    "size": 10,
+                },
+                {
+                    "name": "AgentRelay_0.1.0-alpha.2_x64-setup.exe",
+                    "browser_download_url": "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.2/AgentRelay_0.1.0-alpha.2_x64-setup.exe",
+                    "digest": "sha256:" + sha,
+                    "size": 12345,
+                },
+            ],
+        }
+        latest, notes, url, actual_sha, size = app_maintenance._parse_manifest(sample)
+        self.assertEqual(latest, "v0.1.0-alpha.2")
+        self.assertEqual(notes, "Release notes")
+        self.assertEqual(actual_sha, sha)
+        self.assertEqual(size, 12345)
+        self.assertTrue(url.endswith("AgentRelay_0.1.0-alpha.2_x64-setup.exe"))
+
+    def test_download_follows_safe_redirect_and_blocks_http(self):
+        import hashlib
+        payload = b"tauri-nsis-demo-bytes"
+        expected = hashlib.sha256(payload).hexdigest()
+
+        class FakeResp:
+            def __init__(self, status_code, headers=None, body=b""):
+                self.status_code = status_code
+                self.headers = headers or {}
+                self._body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise RuntimeError(f"http {self.status_code}")
+
+            def iter_bytes(self, _chunk):
+                yield self._body
+
+        class FakeClient:
+            def __init__(self, responses):
+                self._responses = responses
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def stream(self, _method, url):
+                return self._responses[url]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_map = {
+                "https://github.com/example/setup.exe": FakeResp(
+                    302, {"location": "https://objects.githubusercontent.com/setup.exe"}
+                ),
+                "https://objects.githubusercontent.com/setup.exe": FakeResp(200, body=payload),
+            }
+            with patch("httpx.Client", return_value=FakeClient(ok_map)):
+                res = app_maintenance.download_verified_update(
+                    "https://github.com/example/setup.exe", expected, tmp
+                )
+            self.assertEqual(res["sha256"], expected)
+            self.assertEqual(Path(res["path"]).read_bytes(), payload)
+
+            bad_map = {
+                "https://github.com/example/setup.exe": FakeResp(
+                    302, {"location": "http://insecure.example.com/setup.exe"}
+                ),
+            }
+            with patch("httpx.Client", return_value=FakeClient(bad_map)):
+                with self.assertRaises(ValueError):
+                    app_maintenance.download_verified_update(
+                        "https://github.com/example/setup.exe", expected, tmp
+                    )
 
     def test_docker_disables_in_app_update(self):
         with patch.dict(os.environ, {"AGENTRELAY_DEPLOYMENT": "docker"}):

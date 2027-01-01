@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2027-01-01
+
+### Changed
+- 将 GitHub Release 发布产物切换为 **Tauri 2 + 无控制台 Python Sidecar** 原生桌面 NSIS 安装包（`AgentRelay_<version>_x64-setup.exe`），不再发布旧版 `AgentRelaySetup.exe`。
+- 规范 GHCR 多架构镜像标签命名（`<version>`、`<version>-multiarch`、`sha-<短SHA>` 及 `<version>-amd64` / `<version>-arm64`），补充 MIT 开源协议与光暗双主题预览图。
+
+### Fixed
+- 修复应用内更新在仅存在预发布版本时请求 `/releases/latest` 返回 `404` 的问题，改为查询 `/releases?per_page=10` 并修复 `alpha.10 > alpha.2` 语义排序。
+- 修复应用内更新下载未跟随 GitHub Releases `302` 重定向的问题（逐跳校验 HTTPS 安全边界），优先匹配 Tauri 2 NSIS 安装包。
+- 在 Tauri 桌面端下载并校验完成后新增“立即安装并重启”能力（自动退出后台 Sidecar 避免文件占用），并修复弹窗版本号 `vv` 重复显示。
+
 ## [0.1.0-alpha.2] - 2027-01-01
 
 ### Added

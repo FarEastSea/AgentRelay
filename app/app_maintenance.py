@@ -9,12 +9,13 @@ import sqlite3
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.2", "channel": "alpha", "build": "2027.01.01"}
-DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases/latest"
+DEFAULT_META = {"version": "0.1.0-alpha.3", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
+_MAX_REDIRECTS = 5
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
 _LOCK = threading.Lock()
 
@@ -41,11 +42,12 @@ def _version_key(text):
     clean = str(text or "").strip().lstrip("vV")
     match = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?", clean)
     if not match:
-        return (0, 0, 0, 0, clean)
+        return (0, 0, 0, 0, ())
     major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
     pre = match.group(4) or ""
+    pre_parts = tuple((0, int(p)) if p.isdigit() else (1, p.lower()) for p in re.split(r"[.-]", pre) if p)
     # Stable release ranks above pre-release with same major.minor.patch.
-    return (major, minor, patch, 0 if pre else 1, pre)
+    return (major, minor, patch, 0 if pre else 1, pre_parts)
 
 
 def is_newer(candidate, current):
@@ -103,6 +105,48 @@ def update_status(local):
     }
 
 
+def _select_release(payload, current_version):
+    if isinstance(payload, dict):
+        return payload
+    if not isinstance(payload, list):
+        raise ValueError("更新清单格式无效")
+    allow_prerelease = "-" in str(current_version or "")
+    candidates = [
+        item for item in payload
+        if isinstance(item, dict)
+        and isinstance(item.get("tag_name"), str)
+        and not item.get("draft")
+        and (allow_prerelease or not item.get("prerelease"))
+    ]
+    if not candidates:
+        raise ValueError("暂未找到匹配的发布版本")
+    return max(candidates, key=lambda item: _version_key(item.get("tag_name")))
+
+
+def _pick_installer_asset(assets):
+    best = None
+    best_rank = 99
+    for asset in assets or []:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "")
+        low = name.lower()
+        if not low.endswith(".exe") or low.endswith(".sig"):
+            continue
+        if "x64-setup.exe" in low:
+            rank = 0
+        elif "setup.exe" in low and name != "AgentRelaySetup.exe":
+            rank = 1
+        elif name == "AgentRelaySetup.exe":
+            rank = 2
+        else:
+            continue
+        if rank < best_rank:
+            best = asset
+            best_rank = rank
+    return best
+
+
 def _parse_manifest(manifest):
     # Support both GitHub Releases API JSON and custom AgentRelay manifest JSON.
     if "tag_name" in manifest and isinstance(manifest.get("tag_name"), str):
@@ -111,13 +155,12 @@ def _parse_manifest(manifest):
         dl_url = ""
         sha = ""
         size = 0
-        for asset in manifest.get("assets") or []:
-            if isinstance(asset, dict) and asset.get("name") == "AgentRelaySetup.exe":
-                dl_url = str(asset.get("browser_download_url", ""))
-                digest = str(asset.get("digest") or "")
-                sha = digest.removeprefix("sha256:").lower().strip()
-                size = asset.get("size", 0)
-                break
+        asset = _pick_installer_asset(manifest.get("assets"))
+        if asset:
+            dl_url = str(asset.get("browser_download_url", ""))
+            digest = str(asset.get("digest") or "")
+            sha = digest.removeprefix("sha256:").lower().strip()
+            size = asset.get("size", 0)
         return latest, notes, dl_url, sha, size
     if not isinstance(manifest.get("version"), str):
         raise ValueError("更新清单格式无效")
@@ -151,9 +194,8 @@ def check_update(local, feed_url=None):
         raw = response.content
     if len(raw) > 512 * 1024:
         raise ValueError("更新清单超出安全大小限制")
-    manifest = json.loads(raw.decode("utf-8"))
-    if not isinstance(manifest, dict):
-        raise ValueError("更新清单格式无效")
+    payload = json.loads(raw.decode("utf-8"))
+    manifest = _select_release(payload, status["version"])
     latest, notes, dl_url, sha, size = _parse_manifest(manifest)
     if dl_url and (not _allowed_url(dl_url) or not re.fullmatch(r"[0-9a-f]{64}", sha)):
         dl_url = ""
@@ -196,14 +238,26 @@ def download_verified_update(url, expected_sha256, dest_dir):
     try:
         with os.fdopen(fd, "wb") as out:
             with httpx.Client(trust_env=False, timeout=60, follow_redirects=False) as client:
-                with client.stream("GET", url) as resp:
-                    resp.raise_for_status()
-                    for chunk in resp.iter_bytes(65536):
-                        total += len(chunk)
-                        if total > _MAX_DOWNLOAD_BYTES:
-                            raise ValueError("更新包超过 300 MiB 限制")
-                        hasher.update(chunk)
-                        out.write(chunk)
+                current_url = url
+                for hop in range(_MAX_REDIRECTS + 1):
+                    with client.stream("GET", current_url) as resp:
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            if hop == _MAX_REDIRECTS:
+                                raise ValueError("更新下载地址重定向次数过多")
+                            location = resp.headers.get("location", "")
+                            next_url = urljoin(current_url, location)
+                            if not location or not _allowed_url(next_url):
+                                raise ValueError("更新包重定向到不安全的地址")
+                            current_url = next_url
+                            continue
+                        resp.raise_for_status()
+                        for chunk in resp.iter_bytes(65536):
+                            total += len(chunk)
+                            if total > _MAX_DOWNLOAD_BYTES:
+                                raise ValueError("更新包超过 300 MiB 限制")
+                            hasher.update(chunk)
+                            out.write(chunk)
+                        break
         actual = hasher.hexdigest()
         if actual != expected:
             raise ValueError("更新包 SHA-256 校验不通过，已丢弃")

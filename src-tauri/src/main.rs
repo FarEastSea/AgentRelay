@@ -51,6 +51,43 @@ fn get_session(state: tauri::State<SharedState>) -> SessionInfo {
     state.lock().map(|g| g.session.clone()).unwrap_or_default()
 }
 
+#[tauri::command]
+fn launch_installer_and_quit(
+    app: tauri::AppHandle,
+    state: tauri::State<SharedState>,
+    path: String,
+) -> Result<(), String> {
+    let data_dir = state
+        .lock()
+        .map(|g| g.data_dir.clone())
+        .map_err(|_| "状态锁异常".to_string())?;
+    let updates_dir = data_dir
+        .join("updates")
+        .canonicalize()
+        .map_err(|_| "更新目录不存在".to_string())?;
+    let target = PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "安装器路径无效".to_string())?;
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    if target.parent() != Some(updates_dir.as_path())
+        || !name.starts_with("AgentRelaySetup-update-")
+        || !name.ends_with(".exe")
+    {
+        return Err("仅允许启动已校验的更新安装器".to_string());
+    }
+    if let Ok(mut g) = state.lock() {
+        g.shutdown();
+    }
+    Command::new(&target)
+        .spawn()
+        .map_err(|e| format!("启动安装器失败: {}", e))?;
+    app.exit(0);
+    Ok(())
+}
+
 fn find_sidecar_binary() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let names = [
@@ -169,7 +206,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             reveal_main_window(app);
         }))
-        .invoke_handler(tauri::generate_handler![get_session])
+        .invoke_handler(tauri::generate_handler![get_session, launch_installer_and_quit])
         .setup(|app| {
             let show_item = MenuItem::with_id(app, "show", "打开工作室", true, None::<&str>)?;
             let data_item = MenuItem::with_id(app, "data", "打开数据目录", true, None::<&str>)?;

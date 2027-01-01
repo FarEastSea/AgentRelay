@@ -157,7 +157,9 @@ export function SystemModal({
   const [storage, setStorage] = useState<StorageReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [downloadedPath, setDownloadedPath] = useState('')
   const [vacuum, setVacuum] = useState(false)
+  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
   useEffect(() => {
     if (!open) return
@@ -189,10 +191,28 @@ export function SystemModal({
     setMsg('')
     try {
       const res = await api('update/download', { url: updateInfo.download_url, sha256: updateInfo.sha256 })
-      setMsg(`已校验并下载到：${res.path}。请退出当前应用后运行该向导完成升级。`)
+      setDownloadedPath(res.path || '')
+      setMsg(
+        isTauri
+          ? `已校验并下载到：${res.path}。点击「立即安装并重启」即可关闭当前进程并启动升级。`
+          : `已校验并下载到：${res.path}。请退出当前应用后运行该安装器完成升级。`
+      )
     } catch (e) {
       setMsg(`下载失败：${String(e)}`)
     } finally {
+      setBusy(false)
+    }
+  }
+
+  const runInstallAndQuit = async () => {
+    if (!downloadedPath) return
+    setBusy(true)
+    try {
+      const invoke = (window as any).__TAURI_INTERNALS__?.invoke
+      if (typeof invoke !== 'function') throw new Error('当前环境不支持自动拉起安装器')
+      await invoke('launch_installer_and_quit', { path: downloadedPath })
+    } catch (e) {
+      setMsg(`启动安装器失败：${String(e)}`)
       setBusy(false)
     }
   }
@@ -259,7 +279,7 @@ export function SystemModal({
                   <input
                     value={feed}
                     onChange={(e) => setFeed(e.target.value)}
-                    placeholder="留空则使用环境变量 AGENTRELAY_UPDATE_URL"
+                    placeholder="留空则使用默认 GitHub Releases 更新源"
                   />
                 </div>
                 <div className="modal-actions">
@@ -271,10 +291,15 @@ export function SystemModal({
                       <Icon.Download /> 下载并校验安装器
                     </button>
                   )}
+                  {isTauri && downloadedPath && (
+                    <button type="button" className="primary-btn" disabled={busy} onClick={runInstallAndQuit}>
+                      立即安装并重启
+                    </button>
+                  )}
                 </div>
                 {updateInfo?.available && (
                   <div className="notice-box accent-box">
-                    <strong>发现新版本 v{updateInfo.latest}</strong>
+                    <strong>发现新版本 v{String(updateInfo.latest || '').replace(/^v/i, '')}</strong>
                     {updateInfo.notes && <p>{updateInfo.notes}</p>}
                     {updateInfo.sha256 && <small className="mono">SHA-256: {updateInfo.sha256.slice(0, 20)}…</small>}
                   </div>

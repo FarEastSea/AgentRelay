@@ -39,24 +39,35 @@ jobs:
       - name: Check isolated packaged service without model accounts
         if: github.event_name != 'pull_request'
         run: python -B -m tests.smoke.smoke_office_exe --commons --circle --runtime
-      - name: Hash the two executables
+      - name: Hash the two executables separately
         if: github.event_name != 'pull_request'
         shell: pwsh
         working-directory: artifacts/lab
         run: |
-          Get-FileHash -Algorithm SHA256 -LiteralPath AgentRelayOffice.exe,AgentRelaySetup.exe |
+          Get-FileHash -Algorithm SHA256 -LiteralPath AgentRelaySetup.exe |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
-            Set-Content -Encoding ascii SHA256SUMS.txt
+            Set-Content -Encoding ascii SHA256SUMS-setup.txt
+          Get-FileHash -Algorithm SHA256 -LiteralPath AgentRelayOffice.exe |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+            Set-Content -Encoding ascii SHA256SUMS-portable.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name != 'pull_request'
         with:
-          name: AgentRelay-Windows-x64-unsigned
+          name: AgentRelay-Windows-x64-Setup
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            artifacts/lab/AgentRelaySetup.exe
+            artifacts/lab/SHA256SUMS-setup.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: AgentRelay-Windows-x64-Portable
           retention-days: 14
           if-no-files-found: error
           path: |
             artifacts/lab/AgentRelayOffice.exe
-            artifacts/lab/AgentRelaySetup.exe
-            artifacts/lab/SHA256SUMS.txt
+            artifacts/lab/SHA256SUMS-portable.txt
 
   server:
     runs-on: ubuntu-24.04

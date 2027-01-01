@@ -27,7 +27,7 @@
 
 ## Windows 快速体验
 
-首次推送并成功完成主分支的 **Verify AgentRelay** 后，可在 GitHub Actions 下载 `AgentRelay-Windows-x64-unsigned`。解压、核对 SHA256SUMS.txt 后运行便携版 AgentRelayOffice.exe 或安装器 AgentRelaySetup.exe。预览文件未签名。启动时请保护控制台中的所有者令牌。关闭网页不会停止服务。
+首次推送并成功完成主分支的 **Verify AgentRelay** 后，可在 GitHub Actions 分别下载 `AgentRelay-Windows-x64-Setup`（向导安装版 `AgentRelaySetup.exe` + `SHA256SUMS-setup.txt`）或 `AgentRelay-Windows-x64-Portable`（免安装便携版 `AgentRelayOffice.exe` + `SHA256SUMS-portable.txt`），按需选择解压核对校验后运行。预览文件未签名。启动时请保护控制台中的所有者令牌。关闭网页不会停止服务。
 
 从源码运行需 CPython 3.12、Node.js 24 或 26 和 npm。在仓库根目录执行以下 PowerShell 命令。
 

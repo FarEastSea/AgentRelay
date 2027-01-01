@@ -8,6 +8,7 @@ import {DirectionalLight} from '@babylonjs/core/Lights/directionalLight'
 import {ShadowGenerator} from '@babylonjs/core/Lights/Shadows/shadowGenerator'
 import {CreateSphere} from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import {CreateBox} from '@babylonjs/core/Meshes/Builders/boxBuilder'
+import {CreateCylinder} from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import {CreateDisc} from '@babylonjs/core/Meshes/Builders/discBuilder'
 import {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
@@ -18,6 +19,7 @@ import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent'
 export type WorldMember={id:string,label?:string,color:string,active:boolean,place?:string,pins?:string[],speaking?:boolean,selected?:boolean}
 export type WorldTag={key:string,text:string,x:number,y:number,active?:boolean,selected?:boolean,pin?:boolean}
 
+// Architectural Porcelain / Midnight Slate 3D studio matching the new UI design system.
 export function createWorld(
   canvas:HTMLCanvasElement,
   select:(id:string)=>void,
@@ -28,120 +30,152 @@ export function createWorld(
  const engine=new Engine(canvas,!compact,{preserveDrawingBuffer:false},false)
  engine.setHardwareScalingLevel(1/Math.min(window.devicePixelRatio||1,compact?1:1.5))
  const scene=new Scene(engine)
- const camera=new ArcRotateCamera('camera',-1.08,1.01,18,new Vector3(0,1,0),scene)
+ const camera=new ArcRotateCamera('camera',-1.02,1.02,19.5,new Vector3(0,1,0),scene)
  camera.lowerRadiusLimit=5.5; camera.upperRadiusLimit=38; camera.upperBetaLimit=1.45
  camera.panningSensibility=0; camera.wheelPrecision=28; camera.attachControl(canvas,true)
 
  const skyLight=new HemisphericLight('sky',new Vector3(.2,1,.3),scene)
- const sunLight=new DirectionalLight('sun',new Vector3(-4,-8,3),scene)
- sunLight.position=new Vector3(8,16,-6)
+ const sunLight=new DirectionalLight('sun',new Vector3(-4,-9,3.5),scene)
+ sunLight.position=new Vector3(9,18,-7)
  let shadows:ShadowGenerator|null=null
  if(!compact){
    shadows=new ShadowGenerator(1024,sunLight)
    shadows.useBlurExponentialShadowMap=true
-   shadows.blurKernel=16
+   shadows.blurKernel=18
  }
 
  const mats=new Map<string,StandardMaterial>()
- function getMat(hex:string,spec=.12){
-   const key=hex+'|'+spec
+ function getMat(hex:string,spec=.14,emissive='',alpha=1){
+   const key=`${hex}|${spec}|${emissive}|${alpha}`
    if(!mats.has(key)){
      const mat=new StandardMaterial(key,scene)
      mat.diffuseColor=Color3.FromHexString(hex)
      mat.specularColor=new Color3(spec,spec,spec)
-     mat.specularPower=28
+     mat.specularPower=32
+     if(emissive)mat.emissiveColor=Color3.FromHexString(emissive)
+     if(alpha<1)mat.alpha=alpha
      mats.set(key,mat)
    }
    return mats.get(key)!
  }
 
- function applyTheme(theme:'light'|'dark'){
-   if(theme==='dark'){
-     scene.clearColor=new Color4(.06,.11,.10,1)
-     skyLight.intensity=.52
-     skyLight.diffuse=Color3.FromHexString('#9ad1c2')
-     skyLight.groundColor=Color3.FromHexString('#142522')
-     sunLight.intensity=.92
-     sunLight.diffuse=Color3.FromHexString('#ffdca8')
-     scene.fogMode=Scene.FOGMODE_EXP2
-     scene.fogDensity=.014
-     scene.fogColor=Color3.FromHexString('#101c1a')
-   }else{
-     scene.clearColor=new Color4(.87,.92,.89,1)
-     skyLight.intensity=.92
-     skyLight.diffuse=Color3.FromHexString('#ffffff')
-     skyLight.groundColor=Color3.FromHexString('#9ebcb1')
-     sunLight.intensity=.76
-     sunLight.diffuse=Color3.FromHexString('#fff4dc')
-     scene.fogMode=Scene.FOGMODE_EXP2
-     scene.fogDensity=.008
-     scene.fogColor=Color3.FromHexString('#dce7e1')
-   }
- }
- applyTheme(options?.theme||'light')
-
- const blue='#213e48',wood='#c78449',white='#f6efd9',mint='#459c82',leaf='#407a59'
- function shape(c:string,x:number,y:number,z:number,w:number,h:number,d:number,parent?:TransformNode,round=false,spec=.12,castShadow=true){
-   const m=round?CreateSphere('orb',{segments:12},scene):CreateBox('block',{},scene)
-   m.material=getMat(c,spec); m.parent=parent||null; m.scaling.set(w,h,d); m.position.set(x,y,z)
+ function box(c:string,x:number,y:number,z:number,w:number,h:number,d:number,parent?:TransformNode,spec=.14,emissive='',alpha=1,cast=true){
+   const m=CreateBox('b',{},scene)
+   m.material=getMat(c,spec,emissive,alpha)
+   m.parent=parent||null; m.scaling.set(w,h,d); m.position.set(x,y,z)
    m.isPickable=!!parent
-   if(shadows&&castShadow)shadows.addShadowCaster(m)
+   if(shadows&&cast)shadows.addShadowCaster(m)
+   return m
+ }
+ function orb(c:string,x:number,y:number,z:number,w:number,h:number,d:number,parent?:TransformNode,spec=.22,emissive='',cast=true){
+   const m=CreateSphere('s',{segments:14},scene)
+   m.material=getMat(c,spec,emissive)
+   m.parent=parent||null; m.scaling.set(w,h,d); m.position.set(x,y,z)
+   m.isPickable=!!parent
+   if(shadows&&cast)shadows.addShadowCaster(m)
+   return m
+ }
+ function cyl(c:string,x:number,y:number,z:number,diam:number,h:number,parent?:TransformNode,spec=.18){
+   const m=CreateCylinder('c',{diameter:diam,height:h,tessellation:16},scene)
+   m.material=getMat(c,spec)
+   m.parent=parent||null; m.position.set(x,y,z)
+   m.isPickable=!!parent
+   if(shadows)shadows.addShadowCaster(m)
    return m
  }
 
- // Ground platform & soft floor slab
- const base=shape(blue,0,-.34,0,12.4,.5,8.4,undefined,false,.08,false); base.receiveShadows=true
- for(let i=0;i<16;i++){
-   const plank=shape(i%2?'#e7c494':'#deb985',0,0,i*.5-3.75,12,.16,.49,undefined,false,.1,false)
-   plank.receiveShadows=true
+ // Theme-reactive architectural shell
+ const mainSlab=box('#1e293b',0,-.36,0,20.2,.5,8.8,undefined,.12,'',1,false); mainSlab.receiveShadows=true
+ const mainFloor=box('#e8ecf4',0,0,0,12,.14,8.2,undefined,.16,'',1,false); mainFloor.receiveShadows=true
+ const cafeFloor=box('#dfe7f3',-7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); cafeFloor.receiveShadows=true
+ const meetFloor=box('#e3e5f8',7.8,0,0,3.8,.14,8.2,undefined,.16,'',1,false); meetFloor.receiveShadows=true
+ const rug=box('#cbd5e1',0,.09,0,8.2,.03,6.2,undefined,.04,'',1,false); rug.receiveShadows=true
+ const backWall=box('#f1f5f9',0,1.65,4.1,19.8,3.2,.24,undefined,.08,'',1,false); backWall.receiveShadows=true
+ const trimBar=box('#4f46e5',0,3.28,4.1,19.8,.08,.3,undefined,.3,'#1e1b4b',1,false)
+
+ // Architectural glass window bays
+ for(const x of [-4,-1.3,1.4]){
+   box('#cbd5e1',x,1.92,3.93,2.35,2.1,.1,undefined,.15,'',1,false)
+   const pane=box('#7dd3fc',x,1.92,3.85,2.15,1.9,.06,undefined,.55,'#1e3a5f',.72,false)
+   pane.receiveShadows=false
+   box('#e2e8f0',x,1.92,3.78,.06,1.9,.06,undefined,.2,'',1,false)
  }
- const backWall=shape('#98bfb5',0,1.6,4,12,3.1,.25,undefined,false,.04,false); backWall.receiveShadows=true
- const leftWall=shape('#f0dcaf',-6,1.6,2.9,.25,3.1,2,undefined,false,.04,false); leftWall.receiveShadows=true
- for(const x of [-4,-1.5,1]){
-   shape(white,x,1.98,3.83,2.35,2,.12,undefined,false,.06,false)
-   const glass=shape('#8cc4d6',x,1.98,3.74,2.1,1.8,.1,undefined,false,.35,false)
-   const gMat=glass.material as StandardMaterial
-   gMat.emissiveColor=Color3.FromHexString('#1e4552')
-   shape(white,x,1.98,3.66,.08,1.8,.1,undefined,false,.06,false)
-   shape(white,x,2.14,3.66,2.1,.08,.1,undefined,false,.06,false)
- }
- shape(blue,-5.8,1.95,2.9,.12,1.75,1.8,undefined,false,.1,false)
- for(let i=0;i<7;i++)shape(i%2?'#ffd569':'#ed9775',-5.69,2.25-i%2*.55,2.2+i*.22,.12,.4,.32,undefined,false,.05,false)
- for(const x of [-5.15,5.15])for(const z of [-3,3]){
-   shape('#c66c46',x,.45,z,.65,.75,.65,undefined,false,.08)
-   for(let i=-1;i<=1;i++)shape(i?leaf:mint,x+i*.21,1.12,z,.44,1.1,.52,undefined,true,.06).rotation.z=i*-.48
- }
- const rug=shape('#c97658',0,.1,0,8,.03,6.3,undefined,false,.02,false); rug.receiveShadows=true
+
+ // Center workspace desks (birchwood / clean titanium)
+ const frame='#334155',deskTop='#d6c3a5',white='#f8fafc',indigo='#4f46e5',slate='#1e293b'
  for(const z of [-1.6,1.6]){
-   const desk=shape(wood,0,.93,z,7.8,.16,1.05,undefined,false,.16)
-   desk.receiveShadows=true
-   for(const x of [-3.4,3.4])shape(blue,x,.53,z,.21,.86,.74)
+   const top=box(deskTop,0,.92,z,7.8,.13,1.08,undefined,.2)
+   top.receiveShadows=true
+   for(const x of [-3.5,3.5])box(frame,x,.48,z,.14,.88,.76)
    for(const x of [-3,-1.5,0,1.5,3]){
-     shape(blue,x,1.24,z,.12,.46,.1)
-     shape(blue,x,1.58,z,1.05,.7,.1,undefined,false,.22)
-     const screen=shape('#74c9b1',x,1.58,z-.06,.92,.54,.03,undefined,false,.35,false)
-     ;(screen.material as StandardMaterial).emissiveColor=Color3.FromHexString('#144a3c')
-     shape(white,x,1.04,z-.33,.8,.05,.23,undefined,false,.1,false)
+     box(frame,x,1.22,z,.1,.44,.08)
+     box(slate,x,1.56,z,1.04,.66,.08,undefined,.28)
+     box('#38bdf8',x,1.56,z-.05,.92,.52,.03,undefined,.4,'#0c4a6e',1,false)
+     box(white,x,1.02,z-.33,.72,.04,.22,undefined,.15,'',1,false)
    }
  }
- shape(wood,4.65,.95,.28,1.35,1.8,2.3,undefined,false,.12)
- for(let i=0;i<5;i++)shape([blue,mint,white][i%3],4.65,2.13,i*.31-.4,.9,.56,.24,undefined,false,.1)
 
- // Coffee alcove & meeting room
+ // Lounge coffee counter & meeting table
  for(const side of [-1,1]){
    const x=side*7.8
-   shape(blue,x,-.34,0,3.7,.5,8.4,undefined,false,.08,false)
-   const floor=shape(side<0?'#bdd4c6':'#b3d0e3',x,0,0,3.7,.16,8,undefined,false,.08,false); floor.receiveShadows=true
-   const wall=shape(side<0?leaf:blue,x,1.6,4,3.7,3.1,.25,undefined,false,.05,false); wall.receiveShadows=true
-   shape(white,x,1.95,3.8,2.75,1.52,.1,undefined,false,.05,false)
-   for(let i=0;i<4;i++)shape(side<0?wood:mint,x-.64+i*.4,1.65,3.71,.23,.2+i*.17,.06,undefined,false,.05,false)
-   const tbl=shape(wood,x,.86,0,1.14,.18,4.6,undefined,false,.16); tbl.receiveShadows=true
-   for(const z of [-1.8,1.8])shape(blue,x,.46,z,.7,.8,.25)
+   box(side<0?'#94a3b8':'#6366f1',x,1.65,3.95,3.1,1.65,.12,undefined,.14,side<0?'':'#1e1b4b',1,false)
+   box(white,x,1.65,3.86,2.85,1.4,.06,undefined,.1,'',1,false)
+   for(let i=0;i<4;i++)box(side<0?'#6366f1':'#0ea5e9',x-.65+i*.44,1.45,3.78,.24,.22+i*.18,.06,undefined,.2,'',1,false)
+   const tbl=box(deskTop,x,.86,0,1.18,.15,4.6,undefined,.2); tbl.receiveShadows=true
+   for(const z of [-1.8,1.8])box(frame,x,.44,z,.68,.82,.16)
    for(const z of [-1.5,0,1.5]){
-     if(side<0){shape(white,x,1.08,z,.32,.34,.32,undefined,false,.2);shape('#624326',x,1.26,z,.22,.02,.22,undefined,false,.05,false)}
-     else shape(white,x,1,z,.7,.04,.47,undefined,false,.05,false)
+     if(side<0){cyl(white,x,1.08,z,.3,.3);cyl('#451a03',x,1.23,z,.2,.04)}
+     else box(white,x,.97,z,.68,.04,.46,undefined,.1,'',1,false)
    }
  }
+
+ // Minimalist potted greenery
+ for(const x of [-5.2,5.2])for(const z of [-2.9,2.9]){
+   cyl('#e2e8f0',x,.4,z,.62,.68)
+   orb('#10b981',x,.98,z,.76,.92,.76,undefined,.12)
+   orb('#059669',x+.16,1.14,z+.08,.48,.6,.48,undefined,.1)
+ }
+
+ // Storage credenza
+ box(deskTop,4.7,.92,.25,1.3,1.72,2.2,undefined,.18)
+ for(let i=0;i<4;i++)box([slate,indigo,'#0ea5e9'][i%3],4.7,2.04,i*.34-.48,.82,.52,.22,undefined,.2)
+
+ function applyTheme(theme:'light'|'dark'){
+   if(theme==='dark'){
+     scene.clearColor=new Color4(.043,.055,.078,1) // #0B0E14
+     skyLight.intensity=.52
+     skyLight.diffuse=Color3.FromHexString('#c7d2fe')
+     skyLight.groundColor=Color3.FromHexString('#0f172a')
+     sunLight.intensity=.95
+     sunLight.diffuse=Color3.FromHexString('#e0e7ff')
+     scene.fogMode=Scene.FOGMODE_EXP2
+     scene.fogDensity=.013
+     scene.fogColor=Color3.FromHexString('#0b0e14')
+     mainFloor.material=getMat('#1e293b',.22)
+     cafeFloor.material=getMat('#172536',.22)
+     meetFloor.material=getMat('#1e1f3a',.22)
+     rug.material=getMat('#312e81',.06)
+     backWall.material=getMat('#161e2e',.1)
+     trimBar.material=getMat('#6366f1',.4,'#3730a3')
+   }else{
+     scene.clearColor=new Color4(.953,.957,.973,1) // #F3F4F8
+     skyLight.intensity=.95
+     skyLight.diffuse=Color3.FromHexString('#ffffff')
+     skyLight.groundColor=Color3.FromHexString('#cbd5e1')
+     sunLight.intensity=.72
+     sunLight.diffuse=Color3.FromHexString('#fff7ed')
+     scene.fogMode=Scene.FOGMODE_EXP2
+     scene.fogDensity=.006
+     scene.fogColor=Color3.FromHexString('#f3f4f8')
+     mainFloor.material=getMat('#eef2f7',.18)
+     cafeFloor.material=getMat('#e2eaf5',.18)
+     meetFloor.material=getMat('#e6e8fb',.18)
+     rug.material=getMat('#cbd5e1',.05)
+     backWall.material=getMat('#f8fafc',.08)
+     trimBar.material=getMat('#4f46e5',.35,'#312e81')
+   }
+ }
+ applyTheme(options?.theme||'light')
 
  type AgentRig={
    root:TransformNode
@@ -156,8 +190,8 @@ export function createWorld(
  }
  const agents=new Map<string,AgentRig>()
  const pins=new Map(['cafe','desk','meeting'].map((place,i)=>{
-   const card=shape('#ffd45e',(i-1)*7.8,2.65,3.55,.85,.68,.07,undefined,false,.08,false)
-   card.rotation.z=-.12
+   const card=box('#fbbf24',(i-1)*7.8,2.65,3.6,.82,.64,.06,undefined,.1,'#78350f',1,false)
+   card.rotation.z=-.1
    card.isVisible=false
    return [place,card] as const
  }))
@@ -168,31 +202,28 @@ export function createWorld(
 
  function buildAgent(id:string,color:string):AgentRig{
    const root=new TransformNode(id,scene)
-   const halo=CreateDisc('halo',{radius:.76,tessellation:28},scene)
+   const halo=CreateDisc('halo',{radius:.76,tessellation:32},scene)
    halo.parent=root; halo.position.set(0,.12,0); halo.rotation.x=Math.PI/2
    halo.isPickable=false
    const haloMat=new StandardMaterial('halo-'+id,scene)
-   haloMat.diffuseColor=Color3.FromHexString('#31b596')
-   haloMat.emissiveColor=Color3.FromHexString('#1e7a64')
+   haloMat.diffuseColor=Color3.FromHexString('#6366f1')
+   haloMat.emissiveColor=Color3.FromHexString('#4f46e5')
    haloMat.alpha=.55
    halo.material=haloMat; halo.isVisible=false
 
-   shape(blue,0,.16,0,1.14,.09,.78,root,true,.15)
-   for(const x of [-.17,.17])shape(blue,x,.46,0,.24,.54,.31,root,false,.14)
-   shape(color,0,.97,0,.89,.85,.64,root,true,.22)
-   shape(white,0,1.6,0,.91,.83,.8,root,true,.22)
-   shape(blue,0,1.62,-.34,.71,.45,.16,root,true,.3)
-   for(const x of [-.13,.13]){
-     const eye=shape('#b1fbdb',x,1.62,-.418,.062,.11,.035,root,true,.4,false)
-     ;(eye.material as StandardMaterial).emissiveColor=Color3.FromHexString('#59e5b3')
-   }
-   for(const x of [-.46,.46])shape(color,x,1.01,0,.22,.53,.26,root,true,.2)
-   const bulb=shape(color,0,2.18,0,.24,.24,.24,root,true,.3,false)
+   cyl(slate,0,.12,0,.92,.08,root,.2)
+   for(const x of [-.16,.16])box(slate,x,.44,0,.2,.52,.26,root,.18)
+   orb(color,0,.96,0,.86,.86,.64,root,.26)
+   orb(white,0,1.62,0,.88,.8,.76,root,.24)
+   orb(slate,0,1.64,-.32,.68,.42,.15,root,.35)
+   for(const x of [-.12,.12])orb('#38bdf8',x,1.64,-.39,.065,.11,.04,root,.4,'#0284c7',false)
+   for(const x of [-.46,.46])orb(color,x,1.0,0,.2,.5,.24,root,.22)
+   const bulb=orb(color,0,2.2,0,.22,.22,.22,root,.35,'',false)
 
    const bubble=new TransformNode('bubble-'+id,scene)
    bubble.parent=root
-   shape(white,0,2.65,0,1.1,.49,.22,bubble,true,.1,false)
-   for(const x of [-.2,0,.2])shape(blue,x,2.65,-.12,.085,.085,.065,bubble,true,.1,false)
+   orb(white,0,2.68,0,1.08,.46,.2,bubble,.12,'',false)
+   for(const x of [-.2,0,.2])orb(indigo,x,2.68,-.12,.08,.08,.06,bubble,.1,'#312e81',false)
    bubble.setEnabled(false)
 
    return {root,halo,bulb,bubble,bodyColor:color,label:'',active:false,selected:false,route:[]}
@@ -221,8 +252,7 @@ export function createWorld(
        rig.root.position.copyFrom(end)
        rig.route=[]
      }else if(!reduce&&Vector3.Distance(rig.root.position,end)>.08){
-       const via=rig.root.position.clone()
-       via.z=-3.36
+       const via=rig.root.position.clone(); via.z=-3.36
        const viaEnd=end.clone(); viaEnd.z=-3.36
        rig.route=[via,viaEnd,end]
      }else{
@@ -234,10 +264,9 @@ export function createWorld(
      rig.selected=!!selected
      rig.halo.isVisible=!!selected||active
      const hMat=rig.halo.material as StandardMaterial
-     hMat.alpha=selected?.75:.32
-     hMat.emissiveColor=Color3.FromHexString(selected?'#ffd45e':'#259b80')
-     rig.bulb.material=getMat(active?'#ffcd38':color,.35)
-     ;(rig.bulb.material as StandardMaterial).emissiveColor=active?Color3.FromHexString('#7a5900'):Color3.Black()
+     hMat.alpha=selected?.75:.34
+     hMat.emissiveColor=Color3.FromHexString(selected?'#6366f1':'#10b981')
+     rig.bulb.material=getMat(active?'#10b981':color,.35,active?'#065f46':'')
      rig.bubble.setEnabled(!!speaking)
    })
    Array.from(agents.keys()).forEach(id=>{
@@ -254,7 +283,7 @@ export function createWorld(
 
  function resetView(){
    cameraTargetGoal=new Vector3(0,1,0)
-   cameraRadiusGoal=Math.max(18,Math.min(35,27*canvas.clientHeight/Math.max(1,canvas.clientWidth)))
+   cameraRadiusGoal=Math.max(19,Math.min(35,28*canvas.clientHeight/Math.max(1,canvas.clientWidth)))
  }
 
  scene.onPointerPick=(_,pick)=>{
@@ -269,7 +298,7 @@ export function createWorld(
  const resize=new ResizeObserver(()=>{
    engine.resize()
    if(!cameraTargetGoal){
-     camera.radius=Math.max(18,Math.min(35,27*canvas.clientHeight/Math.max(1,canvas.clientWidth)))
+     camera.radius=Math.max(19,Math.min(35,28*canvas.clientHeight/Math.max(1,canvas.clientWidth)))
    }
  })
  resize.observe(canvas)
@@ -288,7 +317,7 @@ export function createWorld(
    agents.forEach((rig,id)=>{
      if(!rig.label)return
      const pos=Vector3.Project(
-       new Vector3(rig.root.position.x,2.9,rig.root.position.z),
+       new Vector3(rig.root.position.x,2.92,rig.root.position.z),
        Matrix.Identity(),vp,vpRect
      )
      if(pos.z>=0&&pos.z<=1&&pos.x>-40&&pos.x<w+40&&pos.y>-40&&pos.y<h+40){

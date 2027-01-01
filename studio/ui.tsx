@@ -156,6 +156,8 @@ export function SystemModal({
   const [feed, setFeed] = useState('')
   const [storage, setStorage] = useState<StorageReport | null>(null)
   const [busy, setBusy] = useState(false)
+  const [busyKind, setBusyKind] = useState<'' | 'check' | 'download' | 'cleanup'>('')
+  const [dlState, setDlState] = useState<{ status: string; downloaded: number; total: number; percent: number; path?: string; error?: string } | null>(null)
   const [msg, setMsg] = useState('')
   const [downloadedPath, setDownloadedPath] = useState('')
   const [vacuum, setVacuum] = useState(false)
@@ -166,13 +168,54 @@ export function SystemModal({
     setTab(initialTab)
     setMsg('')
     api('update/status').then(setUpdateInfo).catch(() => {})
+    api('update/progress').then((p) => {
+      if (!p) return
+      if (p.status === 'downloading') {
+        setDlState(p)
+        setBusy(true)
+        setBusyKind('download')
+      } else if (p.status === 'done' && p.path) {
+        setDlState(p)
+        setDownloadedPath(p.path)
+      }
+    }).catch(() => {})
     api('storage').then(setStorage).catch(() => {})
   }, [open, initialTab])
+
+  useEffect(() => {
+    if (!open || dlState?.status !== 'downloading') return
+    let active = true
+    const timer = window.setInterval(async () => {
+      try {
+        const p = await api('update/progress')
+        if (!active || !p) return
+        setDlState(p)
+        if (p.status === 'done') {
+          setBusy(false)
+          setBusyKind('')
+          setDownloadedPath(p.path || '')
+          setMsg(
+            isTauri
+              ? `已校验并下载到：${p.path}。点击「立即安装并重启」即可完成升级。`
+              : `已校验并下载到：${p.path}。请退出当前应用后运行安装器完成升级。`
+          )
+        } else if (p.status === 'error') {
+          setBusy(false)
+          setBusyKind('')
+          setMsg(`下载失败：${p.error || '未知错误'}`)
+        }
+      } catch {
+        // Keep polling transiently while downloading.
+      }
+    }, 400)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [open, dlState?.status])
 
   if (!open) return null
 
   const runCheck = async () => {
     setBusy(true)
+    setBusyKind('check')
     setMsg('')
     try {
       const next = await api('update/check', { feed_url: feed.trim() })
@@ -182,25 +225,34 @@ export function SystemModal({
       setMsg(`检查失败：${String(e)}`)
     } finally {
       setBusy(false)
+      setBusyKind('')
     }
   }
 
   const runDownload = async () => {
     if (!updateInfo?.download_url || !updateInfo.sha256) return
     setBusy(true)
+    setBusyKind('download')
     setMsg('')
     try {
-      const res = await api('update/download', { url: updateInfo.download_url, sha256: updateInfo.sha256 })
-      setDownloadedPath(res.path || '')
-      setMsg(
-        isTauri
-          ? `已校验并下载到：${res.path}。点击「立即安装并重启」即可关闭当前进程并启动升级。`
-          : `已校验并下载到：${res.path}。请退出当前应用后运行该安装器完成升级。`
-      )
+      const res = await api('update/download', {
+        url: updateInfo.download_url,
+        sha256: updateInfo.sha256,
+        size: updateInfo.size || 0,
+        background: true,
+      })
+      if (res?.status === 'downloading') {
+        setDlState(res)
+      } else if (res?.path) {
+        setDownloadedPath(res.path)
+        setDlState({ status: 'done', downloaded: res.size || 0, total: res.size || 0, percent: 100, path: res.path })
+        setBusy(false)
+        setBusyKind('')
+      }
     } catch (e) {
       setMsg(`下载失败：${String(e)}`)
-    } finally {
       setBusy(false)
+      setBusyKind('')
     }
   }
 
@@ -284,11 +336,11 @@ export function SystemModal({
                 </div>
                 <div className="modal-actions">
                   <button type="button" className="primary-btn" disabled={busy} onClick={runCheck}>
-                    <Icon.Refresh /> {busy ? '检查中…' : '检查更新'}
+                    <Icon.Refresh /> {busyKind === 'check' ? '检查中…' : '检查更新'}
                   </button>
                   {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
                     <button type="button" className="primary-btn" disabled={busy} onClick={runDownload}>
-                      <Icon.Download /> 下载并校验安装器
+                      <Icon.Download /> {busyKind === 'download' ? '下载中…' : '下载并校验安装器'}
                     </button>
                   )}
                   {isTauri && downloadedPath && (
@@ -297,10 +349,29 @@ export function SystemModal({
                     </button>
                   )}
                 </div>
+                {dlState?.status === 'downloading' && (
+                  <div className="progress-wrap">
+                    <div className="progress-track">
+                      <div className="progress-fill" style={{ width: `${Math.max(2, dlState.percent)}%` }} />
+                    </div>
+                    <small className="progress-meta">
+                      正在下载 {dlState.percent}% · {formatBytes(dlState.downloaded)}
+                      {dlState.total > 0 ? ` / ${formatBytes(dlState.total)}` : ''}
+                    </small>
+                  </div>
+                )}
                 {updateInfo?.available && (
                   <div className="notice-box accent-box">
                     <strong>发现新版本 v{String(updateInfo.latest || '').replace(/^v/i, '')}</strong>
-                    {updateInfo.notes && <p>{updateInfo.notes}</p>}
+                    {updateInfo.notes && (
+                      <p className="modal-notes">
+                        {updateInfo.notes
+                          .replace(/\r/g, '')
+                          .replace(/^###\s+/gm, '')
+                          .replace(/\n*---\n[\s\S]*$/, '')
+                          .trim()}
+                      </p>
+                    )}
                     {updateInfo.sha256 && <small className="mono">SHA-256: {updateInfo.sha256.slice(0, 20)}…</small>}
                   </div>
                 )}

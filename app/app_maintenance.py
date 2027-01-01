@@ -17,6 +17,7 @@ DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releas
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
+_DOWNLOAD_STATE = {"status": "idle", "downloaded": 0, "total": 0, "percent": 0, "path": "", "sha256": "", "error": ""}
 _LOCK = threading.Lock()
 
 
@@ -218,7 +219,55 @@ def check_update(local, feed_url=None):
     return {**status, **result, "reason": "发现新版本" if available else "当前已是最新版本"}
 
 
-def download_verified_update(url, expected_sha256, dest_dir):
+def download_progress():
+    with _LOCK:
+        return dict(_DOWNLOAD_STATE)
+
+
+def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0):
+    if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
+        raise ValueError("下载地址或 SHA-256 校验摘要无效")
+    with _LOCK:
+        if _DOWNLOAD_STATE["status"] == "downloading":
+            return dict(_DOWNLOAD_STATE)
+        _DOWNLOAD_STATE.update(
+            status="downloading",
+            downloaded=0,
+            total=max(0, int(expected_size or 0)),
+            percent=0,
+            path="",
+            sha256=expected_sha256.lower(),
+            error="",
+        )
+
+    def _on_progress(downloaded, total):
+        with _LOCK:
+            use_total = total if total > 0 else _DOWNLOAD_STATE["total"]
+            pct = min(99, int(downloaded * 100 / use_total)) if use_total > 0 else 0
+            _DOWNLOAD_STATE.update(downloaded=downloaded, total=use_total, percent=pct)
+
+    def _run():
+        try:
+            res = download_verified_update(url, expected_sha256, dest_dir, on_progress=_on_progress)
+            with _LOCK:
+                _DOWNLOAD_STATE.update(
+                    status="done",
+                    downloaded=res["size"],
+                    total=res["size"],
+                    percent=100,
+                    path=res["path"],
+                    sha256=res["sha256"],
+                    error="",
+                )
+        except Exception as exc:
+            with _LOCK:
+                _DOWNLOAD_STATE.update(status="error", error=str(exc))
+
+    threading.Thread(target=_run, daemon=True).start()
+    return download_progress()
+
+
+def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None):
     if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
         raise ValueError("下载地址或 SHA-256 校验摘要无效")
     expected = expected_sha256.lower()
@@ -251,12 +300,16 @@ def download_verified_update(url, expected_sha256, dest_dir):
                             current_url = next_url
                             continue
                         resp.raise_for_status()
+                        content_len = resp.headers.get("content-length", "")
+                        expected_len = int(content_len) if content_len.isdecimal() else 0
                         for chunk in resp.iter_bytes(65536):
                             total += len(chunk)
                             if total > _MAX_DOWNLOAD_BYTES:
                                 raise ValueError("更新包超过 300 MiB 限制")
                             hasher.update(chunk)
                             out.write(chunk)
+                            if on_progress:
+                                on_progress(total, expected_len)
                         break
         actual = hasher.hexdigest()
         if actual != expected:

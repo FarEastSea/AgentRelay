@@ -58,7 +58,13 @@ jobs:
           docker push "$amd64"
           docker push "$arm64"
           tags=(-t "$IMAGE:$VERSION" -t "$IMAGE:$VERSION-multiarch" -t "$IMAGE:sha-$short")
-          if [[ "$VERSION" != *-* ]]; then
+          if [[ "$VERSION" == *-alpha* ]]; then
+            tags+=(-t "$IMAGE:alpha")
+          elif [[ "$VERSION" == *-beta* ]]; then
+            tags+=(-t "$IMAGE:beta")
+          elif [[ "$VERSION" == *-rc* ]]; then
+            tags+=(-t "$IMAGE:rc")
+          elif [[ "$VERSION" != *-* ]]; then
             tags+=(-t "$IMAGE:latest")
           fi
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/result.json" "${tags[@]}" "$amd64" "$arm64"

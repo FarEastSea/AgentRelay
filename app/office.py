@@ -130,6 +130,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     class UpdateDownload(Body):
         url:str=Field(min_length=8,max_length=512)
         sha256:str=Field(min_length=64,max_length=64)
+        size:int=Field(default=0,ge=0)
+        background:bool=False
 
     class ClientPermissions(Body):
         codex:bool|None=None
@@ -711,13 +713,21 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         except Exception as exc:
             raise HTTPException(400,str(exc))
 
+    @app.get("/api/update/progress",dependencies=[Depends(admin)])
+    def update_dl_progress():
+        from app_maintenance import download_progress
+        return download_progress()
+
     @app.post("/api/update/download",dependencies=[Depends(admin)])
     def update_download(data:UpdateDownload):
-        from app_maintenance import deployment_mode, download_verified_update
+        from app_maintenance import deployment_mode, download_verified_update, start_verified_update_download
         if deployment_mode(local)!="desktop":
             raise HTTPException(400,"仅桌面端支持下载安装器")
         try:
-            return download_verified_update(data.url,data.sha256,board.path.parent/"updates")
+            dest=board.path.parent/"updates"
+            if data.background:
+                return start_verified_update_download(data.url,data.sha256,dest,expected_size=data.size)
+            return download_verified_update(data.url,data.sha256,dest)
         except Exception as exc:
             raise HTTPException(400,str(exc))
 

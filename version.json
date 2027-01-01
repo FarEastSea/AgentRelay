@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0-preview",
-  "channel": "preview",
+  "version": "0.1.0-alpha.1",
+  "channel": "alpha",
   "build": "2027.01.01"
 }

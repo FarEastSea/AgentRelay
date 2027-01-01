@@ -71,7 +71,7 @@ class ModernProgressBar : Control {
 }
 
 class OfficeSetup : Form {
-    const string AppVersion = "0.2.0-preview";
+    const string AppVersion = "0.1.0-alpha.1";
     static readonly string DefaultTarget = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs", "AgentRelayOffice");
@@ -754,7 +754,9 @@ class OfficeSetup : Form {
                     finalMessage = "安装完成！启动后可在控制台获取本地 owner.json 令牌并进入全新的 3D 工作台。";
                 }
             } else {
-                finalMessage = "操作未完成，请先退出运行中的工作室并确认目录未被外部修改。";
+                string tail = string.IsNullOrWhiteSpace(logBuffer) ? "" : "\r\n详情：" + logBuffer.Trim();
+                if (tail.Length > 260) tail = "\r\n详情：" + tail.Substring(tail.Length - 240);
+                finalMessage = "操作未完成，请先退出运行中的工作室并确认目录未被外部修改。" + tail;
             }
         } catch (Exception ex) {
             completedOk = false;

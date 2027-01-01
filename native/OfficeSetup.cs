@@ -304,11 +304,9 @@ class OfficeSetup : Form {
         };
     }
 
-    Panel MakeCard(Control inner, Padding pad) {
+    Panel MakeCard(Control inner, Padding pad, int width, int innerHeight) {
         var p = new Panel {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Size = new Size(width, innerHeight + pad.Top + pad.Bottom),
             BackColor = cardBg,
             Padding = pad,
             Margin = new Padding(0, 0, 0, 10)
@@ -318,7 +316,8 @@ class OfficeSetup : Form {
                 e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
             }
         };
-        inner.Dock = DockStyle.Top;
+        inner.Location = new Point(pad.Left, pad.Top);
+        inner.Size = new Size(Math.Max(100, width - pad.Left - pad.Right), innerHeight);
         p.Controls.Add(inner);
         return p;
     }
@@ -332,14 +331,6 @@ class OfficeSetup : Form {
             Padding = new Padding(28, 18, 28, 12),
             BackColor = surfaceBg
         };
-    }
-
-    void AddToStack(FlowLayoutPanel stack, Control c, int width) {
-        c.MaximumSize = new Size(width, 0);
-        if (!(c is CheckBox) && !(c is RadioButton) && !(c is Label)) {
-            c.Width = width;
-        }
-        stack.Controls.Add(c);
     }
 
     void BuildStepTitles() {
@@ -480,11 +471,11 @@ class OfficeSetup : Form {
                 new string[] { "透明卸载选项", "可自由选择保留数据、仅清缓存或彻底移除本地目录。" }
             };
             foreach (var it in items) {
-                var inner = new Panel { Height = 44, BackColor = cardBg };
+                var inner = new Panel { BackColor = cardBg };
                 var l1 = new Label { Text = it[0], Location = new Point(0, 0), AutoSize = true, ForeColor = textPrimary, Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold) };
                 var l2 = new Label { Text = it[1], Location = new Point(0, 22), Size = new Size(cw - 28, 20), ForeColor = textMuted, Font = new Font("Microsoft YaHei UI", 8.4f) };
                 inner.Controls.Add(l1); inner.Controls.Add(l2);
-                AddToStack(stack, MakeCard(inner, new Padding(14, 10, 14, 10)), cw);
+                stack.Controls.Add(MakeCard(inner, new Padding(14, 10, 14, 10), cw, 44));
             }
 
             var note = MakeLabel("提示：此预览版未进行商业代码签名，请仅在可信本地环境使用。", 8.3f, false, textMuted);
@@ -559,11 +550,11 @@ class OfficeSetup : Form {
                 new string[] { "3. 数据存放位置", "默认目录：" + DefaultData }
             };
             foreach (var c in cards) {
-                var inner = new Panel { Height = 48, BackColor = cardBg };
+                var inner = new Panel { BackColor = cardBg };
                 var l1 = new Label { Text = c[0], Location = new Point(0, 0), AutoSize = true, ForeColor = textPrimary, Font = new Font("Microsoft YaHei UI", 9.3f, FontStyle.Bold) };
-                var l2 = new Label { Text = c[1], Location = new Point(0, 22), Size = new Size(cw - 28, 24), ForeColor = textMuted, Font = new Font("Microsoft YaHei UI", 8.4f) };
+                var l2 = new Label { Text = c[1], Location = new Point(0, 22), Size = new Size(cw - 28, 28), ForeColor = textMuted, Font = new Font("Microsoft YaHei UI", 8.4f) };
                 inner.Controls.Add(l1); inner.Controls.Add(l2);
-                AddToStack(stack, MakeCard(inner, new Padding(14, 12, 14, 12)), cw);
+                stack.Controls.Add(MakeCard(inner, new Padding(14, 12, 14, 12), cw, 50));
             }
         } else if (stepIndex == 3) {
             RenderProgressView(stack, cw, "正在核验并安装 AgentRelay Office…");
@@ -678,8 +669,8 @@ class OfficeSetup : Form {
         stepSubLabel.Text = completedOk ? "所有步骤已自动核验" : "请确认工作室已关闭后重试";
 
         var msg = MakeLabel(finalMessage, 9.4f, false, completedOk ? textPrimary : danger);
-        msg.MaximumSize = new Size(cw - 28, 0);
-        AddToStack(stack, MakeCard(msg, new Padding(16, 14, 16, 14)), cw);
+        msg.MaximumSize = new Size(cw - 32, 0);
+        stack.Controls.Add(MakeCard(msg, new Padding(16, 14, 16, 14), cw, 56));
 
         if (canLaunch) {
             var launchCheck = new CheckBox {

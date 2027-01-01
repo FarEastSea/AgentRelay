@@ -9,7 +9,7 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY requirements-linux.lock ./
 RUN pip install --require-hashes --only-binary=:all: --no-cache-dir -r requirements-linux.lock && useradd -u 10001 -m relay && mkdir /data && chown relay /data
-COPY app/office.py app/office_store.py app/app_maintenance.py version.json app/worlds.py app/world_hub.py app/world_snapshot.py app/nas_probe.py app/shared_project.py app/repository.py ./
+COPY app/office.py app/office_store.py app/app_maintenance.py app/source_cache.py version.json app/worlds.py app/world_hub.py app/world_snapshot.py app/nas_probe.py app/shared_project.py app/repository.py ./
 COPY --from=web /ui/dist ./studio/dist
 USER relay
 ENTRYPOINT ["python","-B","office.py","serve","--server-only","--data","/data","--host","0.0.0.0","--cert","/tls/cert.pem","--key","/tls/key.pem"]

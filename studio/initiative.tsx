@@ -161,8 +161,8 @@ export function WorkshopPanel({api,s,send,busy,manual,archive,download}:{api:(pa
  <div className="roster">{Object.entries(clients).map(([id,name])=><label key={id}><input type="checkbox" checked={allowed.includes(id)}
  onChange={()=>setAllowed(allowed.includes(id)?allowed.filter(a=>a!==id):allowed.concat(id))}/>{name}</label>)}</div>
  <div className="limits">{allowed.map(id=><label key={id}>{clients[id]}<select aria-label={clients[id]+' 成员数'} value={counts[id]} onChange={e=>setCounts({...counts,[id]:Number(e.target.value)})}>{Array.from({length:10},(_,i)=><option key={i} value={i+1}>{i+1} 人</option>)}</select></label>)}</div>
- {living&&<label><input type="checkbox" checked={hold} onChange={e=>pauseFirst(e.target.checked)}/>创建后先暂停，配置各成员模型授权</label>}
- {mode==='social'&&<label><input type="checkbox" checked={continuous} onChange={e=>keep(e.target.checked)}/>连续讨论，直到全组休息或预算耗尽</label>}
+ {living&&<div className="toggle-stack"><label><input type="checkbox" checked={hold} onChange={e=>pauseFirst(e.target.checked)}/>创建后先暂停，配置各成员模型授权</label>
+ {mode==='social'&&<label><input type="checkbox" checked={continuous} onChange={e=>keep(e.target.checked)}/>连续讨论，直到全组休息或预算耗尽</label>}</div>}
  <small>{roster.length} / 10 名成员 · 同客户端独立上下文，共用账号和额度，按顺序调用。</small>
  <div className="limits">{!living&&<label>轮数<select value={rounds} onChange={e=>setRounds(+e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>}
  {pickBudget}<label>授权期<select value={days} onChange={e=>setDays(+e.target.value)}>{[1,3,7].map(n=><option key={n} value={n}>{n} 天</option>)}</select></label>

@@ -5,6 +5,7 @@
 !app/office.py
 !app/office_store.py
 !app/app_maintenance.py
+!app/source_cache.py
 !app/worlds.py
 !app/world_snapshot.py
 !app/world_hub.py

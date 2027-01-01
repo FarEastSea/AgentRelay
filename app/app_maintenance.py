@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.1", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_META = {"version": "0.1.0-alpha.2", "channel": "alpha", "build": "2027.01.01"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases/latest"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}

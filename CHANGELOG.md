@@ -8,30 +8,32 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2027-01-01
+
 ### Added
-- 新增 Tauri 2 + Python Sidecar 原生桌面壳（`src-tauri/`），支持无黑框启动、单实例锁、系统托盘（关闭最小化到托盘/退出干净回收子进程）、本机免手动输令牌与 NSIS 标准安装卸载（[desktop.yml](.github/workflows/desktop.yml)）。
-- 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）独立客户端适配器，默认保留官方运行时完整能力，防提示注入改由数据边界标记与平台权限/沙箱层承担。
-- Windows 启动时改为优先以独立桌面应用窗口（Edge/Chrome `--app` 隔离窗口，无标签栏/地址栏）运行，关闭窗口自动退出本机服务。
-- 仓库转为公开后默认接入 GitHub Releases API 更新源（点击“检查更新”时触发，支持解析原生 `sha256` 摘要）。
+- 新增 Tauri 2 + Python Sidecar 原生桌面壳（`src-tauri/`），支持无黑框启动、单实例锁、系统托盘、本机免手填令牌与 NSIS 标准安装卸载（[desktop.yml](.github/workflows/desktop.yml)）。
+- 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）独立客户端适配器，默认保留官方运行时完整能力，防提示注入改由 `<untrusted_context>` 数据边界与平台权限/沙箱层承担。
+- 默认接入公开仓库 GitHub Releases API 更新源（点击“检查更新”触发，解析原生 `sha256` 摘要）。
 
 ### Changed
-- 将 Windows 安装维护向导重构为现代 WPF 宿主，支持真圆角、阴影、渐变与矢量图标。
-- 统一安装向导、Web 工作台与 3D 场景为暖米白 / 暖炭灰 + 陶土橙（Terracotta）光暗双主题配色。
-- 发布流程改为从 `CHANGELOG.md` 自动提取当前版本说明，并移除 Release 中与 GitHub 原生摘要重复的 `SHA256SUMS.txt`。
+- 将 3D 社区升级为程序化 PBR 微缩工作室（橡木地板、织物地毯、木格栅墙、实时屏幕 UI、转椅/台灯/吊灯/浓缩咖啡机与围巾眨眼角色，附 ACES 色调映射与泛光）。
+- 统一安装向导、Web 工作台、手机端与 3D 场景为暖米白 / 暖炭灰 + 陶土橙（Terracotta）光暗双主题，并全面重设计复选框、单选、下拉、文件选择与共创设置界面。
+- 将 Windows 安装维护向导重构为无边框圆角阴影 WPF 宿主，发布流程自动提取 `CHANGELOG.md` 对应版本说明并移除重复的 `SHA256SUMS.txt`。
+
+### Fixed
+- 修复 Docker / NAS 镜像缺失 `source_cache.py` 导致空间清理接口异常的隐患。
+- 修复 Tauri 侧边进程 `SessionInfo` 缺少 `error` 字段时的解析失败问题。
+- 修复 3D 桌腿横梁方向与共创模式切换按钮换行问题。
 
 ## [0.1.0-alpha.1] - 2027-01-01
 
 ### Added
-- 全新 Porcelain / Midnight Slate + Electric Indigo 视觉系统，支持浅色 / 深色双主题并跟随系统自动切换。
-- 桌面端全屏 3D 工作室与可折叠悬浮毛玻璃 HUD，3D 场景新增动态光影、柔和阴影、角色节点复用、镜头聚焦与投影标签。
-- 非 Docker 环境的软件内版本更新检查框架（HTTPS + SHA-256 校验）与空间占用统计/安全清理面板。
-- GitHub Releases 工作流，支持直接下载原始 `AgentRelaySetup.exe` 与 `AgentRelayOffice.exe`。
-- CI 构建产物拆分为独立安装包与免安装便携包。
+- 全新光暗双主题与全屏 3D 悬浮毛玻璃工作台初版、非 Docker 更新框架与空间清理面板。
+- GitHub Releases 工作流与独立拆分的安装包/便携包产物。
 
 ### Changed
 - 精简根目录结构，分类迁入 `app/`、`native/`、`packaging/`、`legacy/`、`docs/` 并保持 `app/` 零跨目录依赖。
-- 升级 `office_install.py` 与 `office_store.py`，启动与维护时自动清理过期上传分片、陈旧临时文件并执行 WAL 截断。
+- 启动与维护时自动清理过期上传分片、陈旧临时文件并执行 WAL 截断。
 
 ### Fixed
-- 修复 Windows 安装向导侧栏遮挡、第 3 步卡片塌缩及失败原因未展示问题。
-- 修复 `office.py` 令牌摘要比对与 `tests/` 路径引用，保持 `/api/health` 最小健康检查契约。
+- 修复安装向导侧栏遮挡、第 3 步卡片塌缩、令牌摘要比对与 `tests/` 路径引用，保持 `/api/health` 最小健康检查契约。

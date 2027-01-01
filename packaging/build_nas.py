@@ -13,6 +13,7 @@ MODULES = (
     "office.py",
     "office_store.py",
     "app_maintenance.py",
+    "source_cache.py",
     "version.json",
     "worlds.py",
     "world_hub.py",

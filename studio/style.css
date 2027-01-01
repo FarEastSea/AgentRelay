@@ -768,6 +768,45 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
   border-radius: var(--r-sm) !important; background: var(--surface-solid) !important;
   border: 1px solid var(--border-strong) !important; color: var(--text-primary) !important;
 }
+.remote-card { border-color: color-mix(in srgb, var(--accent) 28%, var(--border)) !important; }
+.remote-form { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
+.remote-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.remote-form input, .remote-form select { width: 100%; font-size: 12px; padding: 7px 9px; }
+.remote-form button { background: var(--accent); color: #fff; border: 0; padding: 7px; font-weight: 500; }
+.remote-check { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); margin: 6px 0; }
+.remote-status { display: block; font-size: 11.5px; color: var(--accent); margin: 4px 0; }
+.perm-tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
+  background: var(--surface-subtle); border: 1px solid var(--border);
+  border-radius: var(--r-md); margin: 8px 0;
+}
+.perm-tabs button {
+  border: 0; background: transparent; color: var(--text-secondary);
+  padding: 6px 8px; font-size: 12px; border-radius: var(--r-sm); font-weight: 500;
+}
+.perm-tabs button.on { background: var(--surface-solid); color: var(--text-primary); box-shadow: var(--shadow-sm); }
+.perm-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
+.perm-panel > button { background: var(--accent); color: #fff; border: 0; padding: 7px 10px; font-weight: 500; }
+.perm-checks { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-subtle); border: 1px solid var(--border); }
+.perm-checks label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-primary); cursor: pointer; }
+.perm-radio-list { display: flex; flex-direction: column; gap: 5px; }
+.perm-tier {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px;
+  border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface-subtle);
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.perm-tier.on { border-color: var(--accent); background: var(--accent-soft); }
+.perm-tier span { display: flex; flex-direction: column; gap: 1px; }
+.perm-tier b { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.perm-tier small { font-size: 11px; color: var(--text-secondary); }
+.device-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.device-state { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-tertiary); }
+.device-state.on { background: color-mix(in srgb, #4f8a65 18%, transparent); color: #4f8a65; }
+.perm-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.perm-badges span {
+  font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
+  background: var(--surface-subtle); border: 1px solid var(--border); color: var(--text-secondary);
+}
 
 /* Modal */
 .modal-backdrop {

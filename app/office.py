@@ -46,6 +46,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     spaces.studios.pop(world,None)
                 activity["running"]=False
                 activity["left"]=0
+                remote_stop.set()
 
     from world_hub import Hub,Dispatch,Workspaces
     from app_maintenance import load_version
@@ -135,6 +136,15 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         antigravity:bool|None=None
         workbuddy:bool|None=None
 
+    class RemotePair(Body):
+        url:str=Field(min_length=8,max_length=512)
+        world:str=Field(default="default",pattern="^[a-z][a-z0-9_-]{0,39}$")
+        code:str=Field(min_length=6,max_length=128)
+        members:dict[str,str]
+
+    class RemoteStart(Body):
+        projects:bool=False
+
     def bearer(authorization: str=Header("")):
         if not authorization.startswith("Bearer ") or len(authorization)<12:
             raise HTTPException(401)
@@ -149,6 +159,58 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         gate = threading.Lock()
         profile=board.path.parent/"desktop-node.json"
         members={"Codex":"codex","Antigravity":"antigravity","WorkBuddy":"workbuddy"}
+        remote_profile=board.path.parent/"remote-node.json"
+        remote_stop=threading.Event()
+        remote_state={"running":False,"done":0,"projects":False,"reason":""}
+
+        def remote_summary():
+            info={"paired":False,"url":"","world":"default","members":{}}
+            if remote_profile.is_file():
+                try:
+                    raw=json.loads(remote_profile.read_text("utf8"))
+                    if isinstance(raw,dict) and raw.get("url") and raw.get("members"):
+                        info={
+                            "paired":True,
+                            "url":str(raw["url"]),
+                            "world":str(raw.get("remote_world","default")),
+                            "members":dict(raw["members"]),
+                        }
+                except (OSError,ValueError):
+                    pass
+            return {**info,**remote_state}
+
+        def remote_loop(projects):
+            import httpx
+            try:
+                raw=json.loads(remote_profile.read_text("utf8"))
+                while not remote_stop.is_set():
+                    try:
+                        count=_worker(
+                            raw["url"],remote_profile,raw["members"],
+                            rounds=1,wait=8,code=None,ca=None,
+                            remote_world=raw.get("remote_world","default"),
+                            projects=projects,
+                        )
+                        if count:
+                            remote_state["done"]+=count
+                            remote_state["reason"]=""
+                    except httpx.HTTPStatusError as exc:
+                        if exc.response.status_code in (401,403,404):
+                            remote_state["reason"]="远端配对已撤销或缺少任务权限"
+                            break
+                        remote_state["reason"]=f"远端返回 HTTP {exc.response.status_code}，正在重试"
+                        remote_stop.wait(3)
+                    except httpx.TransportError:
+                        remote_state["reason"]="暂无法连接远端，正在重试"
+                        remote_stop.wait(3)
+                    except Exception as exc:
+                        remote_state["reason"]=f"{type(exc).__name__}"
+                        break
+                    else:
+                        remote_stop.wait(0.4)
+            finally:
+                remote_state["running"]=False
+
         activity={"running":False,"left":0,"done":0,"reason":""}
         with board.tx() as db:
             db.execute("CREATE TABLE IF NOT EXISTS client_prefs(client TEXT PRIMARY KEY, inherit_auth INTEGER NOT NULL)")
@@ -192,6 +254,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 activity["running"]=False
                 activity["running"]=False
                 activity["left"]=0
+                remote_stop.set()
 
         def local_token():
             if profile.exists():
@@ -404,6 +467,71 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                         )
                 _team.set_inherit_clients(updates)
             return _team.get_inherit_clients()
+
+        @app.get("/api/remote/status",dependencies=[Depends(admin)])
+        def remote_status_get():
+            return remote_summary()
+
+        @app.post("/api/remote/pair",dependencies=[Depends(admin)])
+        def remote_pair(data:RemotePair):
+            import httpx
+            from office_store import CLIENTS
+            if remote_profile.exists():
+                raise Conflict("已存在远端连接，请先移除后再重新配对")
+            url=data.url.strip().rstrip("/")
+            endpoint=urlsplit(url)
+            if (endpoint.scheme!="https" and not (endpoint.scheme=="http" and
+                    endpoint.hostname in ("127.0.0.1","localhost","::1"))) or endpoint.username is not None or endpoint.path or endpoint.query or endpoint.fragment or not endpoint.hostname:
+                raise HTTPException(422,"远端地址必须为纯 HTTPS 源（如 https://relay.example.com），不能含路径")
+            cleaned={str(k).strip():str(v).strip() for k,v in data.members.items() if str(k).strip()}
+            if not cleaned or any(len(k)>48 or v not in CLIENTS for k,v in cleaned.items()):
+                raise HTTPException(422,"请填写至少一个有效成员名称与客户端类型")
+            headers={"X-AgentRelay-World":data.world} if data.world!="default" else {}
+            try:
+                with httpx.Client(base_url=url,trust_env=False,timeout=15,headers=headers) as client:
+                    resp=client.post("/api/pair",json={"code":data.code.strip(),"members":cleaned})
+                    if resp.status_code==403:
+                        raise HTTPException(403,"配对码无效或已过期（5 分钟内有效且只能使用一次）")
+                    if resp.status_code==404:
+                        raise HTTPException(404,"未找到该世界或协调中心地址有误")
+                    resp.raise_for_status()
+                    token=resp.json()["token"]
+            except HTTPException:
+                raise
+            except httpx.TransportError:
+                raise HTTPException(502,"无法连接到远端协调中心，请检查网络或地址")
+            write_private(remote_profile,dict(token=token,url=url,members=cleaned,remote_world=data.world))
+            remote_state.update(running=False,done=0,projects=False,reason="")
+            return remote_summary()
+
+        @app.post("/api/remote/start",dependencies=[Depends(admin)])
+        def remote_start(data:RemoteStart):
+            with gate:
+                if not remote_profile.is_file():
+                    raise Conflict("请先配对远端协调中心")
+                if remote_state["running"]:
+                    raise Conflict("远端接单已在运行中")
+                remote_stop.clear()
+                remote_state.update(running=True,done=0,projects=data.projects,reason="")
+                threading.Thread(target=remote_loop,args=(data.projects,),daemon=True).start()
+            return remote_summary()
+
+        @app.post("/api/remote/stop",dependencies=[Depends(admin)])
+        def remote_stop_post():
+            remote_stop.set()
+            return remote_summary()
+
+        @app.post("/api/remote/remove",dependencies=[Depends(admin)])
+        def remote_remove():
+            remote_stop.set()
+            remote_state.update(running=False,done=0,projects=False,reason="")
+            for suffix in ("",".pending",".claim",".blocks.sqlite"):
+                p=remote_profile.with_name(remote_profile.name+suffix)
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return remote_summary()
 
     @app.exception_handler(Conflict)
     @app.exception_handler(sqlite3.IntegrityError)

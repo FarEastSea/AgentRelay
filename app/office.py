@@ -47,6 +47,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 activity["left"]=0
 
     from world_hub import Hub,Dispatch,Workspaces
+    from app_maintenance import load_version
+    app_version=load_version()["version"]
     spaces=spaces or Workspaces(board.path.parent)
     hub=Hub(board,local,spaces) if world=="default" else None
 
@@ -397,11 +399,10 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 limit=3*1024*1024
             if not size.isdecimal() or len(size)>8 or int(size)>limit:
                 return JSONResponse({},413)
-        from app_maintenance import load_version
         response = await call_next(request)
         response.headers["Cache-Control"]="no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
-        response.headers["X-AgentRelay-Version"]=load_version()["version"]
+        response.headers["X-AgentRelay-Version"]=app_version
         response.headers["Content-Security-Policy"]=("default-src 'self'; style-src 'self' 'unsafe-inline'; "
                                                       "img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'")
         return response
@@ -524,7 +525,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     @app.get("/api/update/status")
     def update_info(token=Depends(bearer)):
         from app_maintenance import update_status
-        if not secrets.compare_digest(token,owner):
+        if not secrets.compare_digest(digest(token),digest(owner)):
             with board.tx() as db:
                 board.device(db,token)
         return update_status(local)

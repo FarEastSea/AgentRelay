@@ -45,12 +45,15 @@ def check(root):
         sock.bind(("127.0.0.1",0))
         port=str(sock.getsockname()[1])
     url="http://127.0.0.1:"+port
-    proc=subprocess.Popen([exe,"serve","--data",root,"--port",port],cwd=root,
-                          creationflags=subprocess.CREATE_NO_WINDOW)
+    err_log=root/"server-err.log"
+    with err_log.open("wb") as err_file:
+        proc=subprocess.Popen([exe,"serve","--data",root,"--port",port],cwd=root,
+                              stderr=err_file,creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         for _ in range(120):
             if proc.poll() is not None:
-                raise RuntimeError("Packaged process exited "+str(proc.returncode))
+                detail=err_log.read_text("utf-8",errors="replace")[-3000:] if err_log.exists() else ""
+                raise RuntimeError("Packaged process exited "+str(proc.returncode)+"\n"+detail)
             try:
                 if b"AgentRelay" in urllib.request.urlopen(url,timeout=1).read():
                     break

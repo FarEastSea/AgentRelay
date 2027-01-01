@@ -33,7 +33,7 @@ def test(root):
                 if server.started:
                     break
                 time.sleep(.05)
-            args=["-B",str(Path(__file__).resolve().parents[2]/"office.py"),"mcp","--data",str(profile)]
+            args=["-B",str(Path(__file__).resolve().parents[2]/"app"/"office.py"),"mcp","--data",str(profile)]
             cmd=[clients.codex_exe(),"exec","--ephemeral","--ignore-user-config","--skip-git-repo-check",
                  "--sandbox","read-only","-c","mcp_servers.office.command="+json.dumps(sys.executable),
                  "-c","mcp_servers.office.args="+json.dumps(args),"-c","mcp_servers.office.startup_timeout_sec=45",

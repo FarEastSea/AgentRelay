@@ -32,12 +32,15 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          ver=$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')
           echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
           for arch in amd64 arm64; do
-            ref="$image:sha-$GITHUB_SHA-$arch"
+            ref="$image:$ver-$arch"
             docker buildx build --platform "linux/$arch" --load --provenance=false \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$ver" \
               -f packaging/Dockerfile.office -t "$ref" .
             bash tools/ci-container.sh "$ref" "$arch"
           done
@@ -49,11 +52,17 @@ jobs:
       - name: Publish tested images and write pinned Compose bundle
         run: |
           set -euo pipefail
-          ref="$IMAGE:sha-$GITHUB_SHA"
-          docker push "$ref-amd64"
-          docker push "$ref-arm64"
-          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/result.json" -t "$ref" "$ref-amd64" "$ref-arm64"
-          docker buildx imagetools inspect "$ref" --raw > "$RUNNER_TEMP/index.json"
+          short="${GITHUB_SHA:0:7}"
+          amd64="$IMAGE:$VERSION-amd64"
+          arm64="$IMAGE:$VERSION-arm64"
+          docker push "$amd64"
+          docker push "$arm64"
+          tags=(-t "$IMAGE:$VERSION" -t "$IMAGE:$VERSION-multiarch" -t "$IMAGE:sha-$short")
+          if [[ "$VERSION" != *-* ]]; then
+            tags+=(-t "$IMAGE:latest")
+          fi
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/result.json" "${tags[@]}" "$amd64" "$arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION" --raw > "$RUNNER_TEMP/index.json"
           jq -e '([.manifests[].platform | select(.os=="linux") | .architecture] | sort) == ["amd64","arm64"]' "$RUNNER_TEMP/index.json"
           digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/result.json")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -61,7 +70,7 @@ jobs:
           docker buildx imagetools inspect "$pinned" >/dev/null
           sed "s|^OFFICE_IMAGE=.*|OFFICE_IMAGE=$pinned|" deploy/nas/.env.example > deploy/nas/office.env
           docker compose -f deploy/nas/compose.yaml --env-file deploy/nas/office.env config -q
-          printf '### NAS image\n\n`OFFICE_IMAGE=%s`\n\nLinux amd64 + arm64 · %s\n' "$pinned" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf '### NAS image\n\n`OFFICE_IMAGE=%s`\n\nMulti-arch (`linux/amd64` + `linux/arm64`): `%s`, `%s-multiarch`, `sha-%s`\nSingle-arch: `%s-amd64`, `%s-arm64`\n' "$pinned" "$VERSION" "$VERSION" "$short" "$VERSION" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: AgentRelay-NAS-Compose

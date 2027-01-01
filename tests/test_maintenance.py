@@ -206,6 +206,52 @@ class TestMaintenance(unittest.TestCase):
                     self.assertNotIn("No tools, shell, network", sent)
                     self.assertIn("<untrusted_context>\nping\n</untrusted_context>", sent)
 
+    def test_multi_agent_device_and_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Board(Path(tmp) / "office.sqlite3")
+            code1 = board.pair_code("win-pc", rights=7)
+            tok1 = board.pair(code1, {"Codex": "codex", "Antigravity": "antigravity"})
+            updated = board.sync_device_members(
+                tok1,
+                {"Codex": "codex", "Antigravity": "antigravity", "WorkBuddy": "workbuddy", "Doubao": "doubao"},
+            )
+            self.assertEqual(set(updated.keys()), {"Codex", "Antigravity", "WorkBuddy", "Doubao"})
+
+            # Colliding member name from a second device must be rejected.
+            code2 = board.pair_code("cloud-pc", rights=7)
+            tok2 = board.pair(code2, {"Muse": "muse"})
+            from office_store import Conflict
+            with self.assertRaises(Conflict):
+                board.sync_device_members(tok2, {"Codex": "codex"})
+
+            snap = board.snapshot()
+            codex = next(m for m in snap["members"] if m["name"] == "Codex")
+            self.assertEqual(codex["mode"], "collab")
+            board.set_member_mode(codex["id"], "autonomous")
+            snap2 = board.snapshot()
+            self.assertEqual(next(m for m in snap2["members"] if m["id"] == codex["id"])["mode"], "autonomous")
+
+            # Owner can add a member to any paired device and remove any member cleanly.
+            dev1_id = snap2["devices"][0]["id"]
+            added = board.add_device_member(dev1_id, "ExtraCodex", "codex")
+            self.assertEqual(added["name"], "ExtraCodex")
+            remaining = board.remove_member(name="Doubao", device_token=tok1)
+            self.assertNotIn("Doubao", remaining)
+            self.assertIn("ExtraCodex", remaining)
+            # Device cannot remove another device's member.
+            from office_store import Denied
+            with self.assertRaises(Denied):
+                board.remove_member(name="Muse", device_token=tok1)
+            # Owner can remove any member from any device.
+            board.remove_member(mid=next(m["id"] for m in board.snapshot()["members"] if m["name"] == "Muse"))
+            self.assertNotIn("Muse", board.list_device_members(tok2))
+
+    def test_update_channels_prefix(self):
+        raw = "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.4/setup.exe"
+        self.assertEqual(app_maintenance._apply_channel(raw, "github"), raw)
+        self.assertTrue(app_maintenance._apply_channel(raw, "ghfast").startswith("https://ghfast.top/https://github.com/"))
+        self.assertTrue(any(c["id"] == "auto" for c in app_maintenance.list_update_channels()))
+
     def test_inherit_client_auth_flags(self):
         import clients
         import team

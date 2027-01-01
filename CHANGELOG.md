@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] - 2027-01-01
+
+### Added
+- 新增单设备多 Agent 接入（配对表单默认多行可自由增删 `Codex` / `Antigravity` / `WorkBuddy` / `Muse` / `豆包`）与跨端同步的 Agent 层「协作 / 自主」双模式切换（`/api/members/{mid}/mode`）。
+- 新增跨端双向成员管理（`/api/devices/{did}/members`、`/api/members/{mid}/remove`、`/api/device/members`）：服务端与桌面端均可免重配增删 Agent、拉取同步，并自动将受影响进行中任务安全转为待核查。
+- 新增应用内更新下载加速渠道选择与并发自动测速（自动测速 / GitHub 直连 / `ghfast.top` / `ghproxy.net` / `hk.gh-proxy.com`，失败自动回退且强制校验官方 SHA-256），进度条同步显示当前下载渠道。
+
+### Changed
+- 更新弹窗支持长日志滚动、后台异步下载与实时进度条，并修复下载时按钮误显“检查中…”。
+- `nas.yml` 发布流程新增浮动渠道标签（`:alpha` / `:beta` / `:rc` / `:latest`），方便容器面板检测上游更新。
+
 ## [0.1.0-alpha.4] - 2027-01-01
 
 ### Added

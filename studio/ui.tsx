@@ -157,7 +157,15 @@ export function SystemModal({
   const [storage, setStorage] = useState<StorageReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'' | 'check' | 'download' | 'cleanup'>('')
-  const [dlState, setDlState] = useState<{ status: string; downloaded: number; total: number; percent: number; path?: string; error?: string } | null>(null)
+  const [dlState, setDlState] = useState<{ status: string; downloaded: number; total: number; percent: number; path?: string; channel?: string; error?: string } | null>(null)
+  const [channel, setChannel] = useState('auto')
+  const [channels, setChannels] = useState<Array<{ id: string; label: string }>>([
+    { id: 'auto', label: '自动测速（推荐）' },
+    { id: 'github', label: 'GitHub 直连' },
+    { id: 'ghfast', label: 'ghfast.top 加速' },
+    { id: 'ghproxy_net', label: 'ghproxy.net 加速' },
+    { id: 'hk_ghproxy', label: 'hk.gh-proxy.com 加速' },
+  ])
   const [msg, setMsg] = useState('')
   const [downloadedPath, setDownloadedPath] = useState('')
   const [vacuum, setVacuum] = useState(false)
@@ -168,6 +176,7 @@ export function SystemModal({
     setTab(initialTab)
     setMsg('')
     api('update/status').then(setUpdateInfo).catch(() => {})
+    api('update/channels').then((d) => { if (d?.channels?.length) setChannels(d.channels) }).catch(() => {})
     api('update/progress').then((p) => {
       if (!p) return
       if (p.status === 'downloading') {
@@ -240,6 +249,7 @@ export function SystemModal({
         sha256: updateInfo.sha256,
         size: updateInfo.size || 0,
         background: true,
+        channel,
       })
       if (res?.status === 'downloading') {
         setDlState(res)
@@ -334,6 +344,16 @@ export function SystemModal({
                     placeholder="留空则使用默认 GitHub Releases 更新源"
                   />
                 </div>
+                {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
+                  <div className="field-group">
+                    <label>下载加速渠道（仍强制校验官方 SHA-256）</label>
+                    <select value={channel} disabled={busy} onChange={(e) => setChannel(e.target.value)}>
+                      {channels.map((ch) => (
+                        <option key={ch.id} value={ch.id}>{ch.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="modal-actions">
                   <button type="button" className="primary-btn" disabled={busy} onClick={runCheck}>
                     <Icon.Refresh /> {busyKind === 'check' ? '检查中…' : '检查更新'}
@@ -355,7 +375,7 @@ export function SystemModal({
                       <div className="progress-fill" style={{ width: `${Math.max(2, dlState.percent)}%` }} />
                     </div>
                     <small className="progress-meta">
-                      正在下载 {dlState.percent}% · {formatBytes(dlState.downloaded)}
+                      {dlState.channel ? `渠道：${dlState.channel} · ` : ''}正在下载 {dlState.percent}% · {formatBytes(dlState.downloaded)}
                       {dlState.total > 0 ? ` / ${formatBytes(dlState.total)}` : ''}
                     </small>
                   </div>
@@ -397,6 +417,16 @@ export function SystemModal({
                   <input type="checkbox" checked={vacuum} onChange={(e) => setVacuum(e.target.checked)} />
                   同时执行数据库 VACUUM 压缩（大型库可能耗时数秒）
                 </label>
+                {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
+                  <div className="field-group">
+                    <label>下载加速渠道（仍强制校验官方 SHA-256）</label>
+                    <select value={channel} disabled={busy} onChange={(e) => setChannel(e.target.value)}>
+                      {channels.map((ch) => (
+                        <option key={ch.id} value={ch.id}>{ch.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="modal-actions">
                   <button type="button" className="primary-btn" disabled={busy} onClick={runCleanup}>
                     <Icon.Trash /> {busy ? '清理中…' : '一键安全清理'}

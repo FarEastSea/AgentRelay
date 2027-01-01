@@ -22,7 +22,7 @@ using WinForms = System.Windows.Forms;
 using IOPath = System.IO.Path;
 
 class OfficeSetup : Window {
-    const string AppVersion = "0.1.0-alpha.4";
+    const string AppVersion = "0.1.0-alpha.5";
     static readonly string DefaultTarget = IOPath.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs", "AgentRelayOffice");

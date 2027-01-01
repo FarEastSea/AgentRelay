@@ -12,13 +12,79 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.4", "channel": "alpha", "build": "2027.01.01"}
+DEFAULT_META = {"version": "0.1.0-alpha.5", "channel": "alpha", "build": "2027.01.01"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
-_DOWNLOAD_STATE = {"status": "idle", "downloaded": 0, "total": 0, "percent": 0, "path": "", "sha256": "", "error": ""}
+_DOWNLOAD_STATE = {"status": "idle", "downloaded": 0, "total": 0, "percent": 0, "path": "", "sha256": "", "channel": "", "error": ""}
 _LOCK = threading.Lock()
+
+UPDATE_CHANNELS = (
+    {"id": "auto", "label": "自动测速（推荐）", "prefix": ""},
+    {"id": "github", "label": "GitHub 直连", "prefix": ""},
+    {"id": "ghfast", "label": "ghfast.top 加速", "prefix": "https://ghfast.top/"},
+    {"id": "ghproxy_net", "label": "ghproxy.net 加速", "prefix": "https://ghproxy.net/"},
+    {"id": "hk_ghproxy", "label": "hk.gh-proxy.com 加速", "prefix": "https://hk.gh-proxy.com/"},
+)
+
+
+def list_update_channels():
+    return [{"id": c["id"], "label": c["label"]} for c in UPDATE_CHANNELS]
+
+
+def _apply_channel(url, channel_id):
+    if channel_id in ("auto", "github"):
+        return url
+    parsed = urlsplit(str(url or ""))
+    if parsed.hostname != "github.com":
+        return url
+    for ch in UPDATE_CHANNELS:
+        if ch["id"] == channel_id and ch["prefix"]:
+            return ch["prefix"] + url
+    return url
+
+
+def _candidate_channels(url, channel="auto"):
+    valid_ids = {c["id"]: c for c in UPDATE_CHANNELS}
+    if channel and channel != "auto" and channel in valid_ids:
+        picked = valid_ids[channel]
+        items = [(picked["id"], picked["label"], _apply_channel(url, picked["id"]))]
+        if channel != "github":
+            items.append(("github", "GitHub 直连", url))
+        return items
+    # Auto mode: probe all mirrors + direct GitHub concurrently and rank by latency.
+    import concurrent.futures
+    import httpx
+    candidates = [c for c in UPDATE_CHANNELS if c["id"] != "auto"]
+    parsed = urlsplit(str(url or ""))
+    if parsed.hostname != "github.com":
+        return [("github", "直连", url)]
+
+    def probe(ch):
+        target = _apply_channel(url, ch["id"])
+        t0 = time.monotonic()
+        try:
+            with httpx.Client(trust_env=False, timeout=3.0, follow_redirects=False) as client:
+                resp = client.get(target, headers={"Range": "bytes=0-0"})
+                if resp.status_code in (200, 206, 301, 302, 303, 307, 308):
+                    return (time.monotonic() - t0, ch["id"], ch["label"], target)
+        except Exception:
+            pass
+        return None
+
+    ranked = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(candidates)) as pool:
+        for res in pool.map(probe, candidates):
+            if res is not None:
+                ranked.append(res)
+    ranked.sort(key=lambda item: item[0])
+    ordered = [(cid, label, target) for _, cid, label, target in ranked]
+    seen = {cid for cid, _, _ in ordered}
+    for ch in candidates:
+        if ch["id"] not in seen:
+            ordered.append((ch["id"], ch["label"], _apply_channel(url, ch["id"])))
+    return ordered
 
 
 def load_version():
@@ -224,7 +290,7 @@ def download_progress():
         return dict(_DOWNLOAD_STATE)
 
 
-def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0):
+def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0, channel="auto"):
     if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
         raise ValueError("下载地址或 SHA-256 校验摘要无效")
     with _LOCK:
@@ -237,6 +303,7 @@ def start_verified_update_download(url, expected_sha256, dest_dir, expected_size
             percent=0,
             path="",
             sha256=expected_sha256.lower(),
+            channel="正在测速…" if channel == "auto" else channel,
             error="",
         )
 
@@ -247,18 +314,29 @@ def start_verified_update_download(url, expected_sha256, dest_dir, expected_size
             _DOWNLOAD_STATE.update(downloaded=downloaded, total=use_total, percent=pct)
 
     def _run():
+        last_err = ""
         try:
-            res = download_verified_update(url, expected_sha256, dest_dir, on_progress=_on_progress)
+            for _cid, label, target_url in _candidate_channels(url, channel):
+                with _LOCK:
+                    _DOWNLOAD_STATE.update(channel=label, downloaded=0, percent=0, error="")
+                try:
+                    res = download_verified_update(target_url, expected_sha256, dest_dir, on_progress=_on_progress)
+                    with _LOCK:
+                        _DOWNLOAD_STATE.update(
+                            status="done",
+                            downloaded=res["size"],
+                            total=res["size"],
+                            percent=100,
+                            path=res["path"],
+                            sha256=res["sha256"],
+                            channel=label,
+                            error="",
+                        )
+                    return
+                except Exception as exc:
+                    last_err = f"{label}: {exc}"
             with _LOCK:
-                _DOWNLOAD_STATE.update(
-                    status="done",
-                    downloaded=res["size"],
-                    total=res["size"],
-                    percent=100,
-                    path=res["path"],
-                    sha256=res["sha256"],
-                    error="",
-                )
+                _DOWNLOAD_STATE.update(status="error", error=last_err or "所有下载渠道均失败")
         except Exception as exc:
             with _LOCK:
                 _DOWNLOAD_STATE.update(status="error", error=str(exc))

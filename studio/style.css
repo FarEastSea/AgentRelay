@@ -771,10 +771,51 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 .remote-card { border-color: color-mix(in srgb, var(--accent) 28%, var(--border)) !important; }
 .remote-form { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
 .remote-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.remote-form input, .remote-form select { width: 100%; font-size: 12px; padding: 7px 9px; }
-.remote-form button { background: var(--accent); color: #fff; border: 0; padding: 7px; font-weight: 500; }
+.remote-members { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r-sm); background: var(--surface-subtle); border: 1px solid var(--border); }
+.remote-members-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-secondary); }
+.remote-member-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px auto; gap: 6px; align-items: center; }
+.remote-add { margin: 6px 0; padding: 7px 8px; border-radius: var(--r-sm); background: var(--surface-subtle); border: 1px solid var(--border); }
+.remote-add summary { cursor: pointer; font-size: 11.5px; color: var(--text-secondary); user-select: none; margin-bottom: 6px; }
+.remote-form input, .remote-form select, .remote-add input, .remote-add select { width: 100%; font-size: 12px; padding: 6px 8px; }
+.remote-form > button { background: var(--accent); color: #fff; border: 0; padding: 7px; font-weight: 500; }
 .remote-check { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); margin: 6px 0; }
 .remote-status { display: block; font-size: 11.5px; color: var(--accent); margin: 4px 0; }
+.member-row {
+  display: flex; flex-direction: column; gap: 6px; padding: 6px;
+  border-radius: var(--r-md); border: 1px solid var(--border);
+  background: var(--surface-subtle); transition: border-color .15s, background .15s;
+}
+.member-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+.member-row .member-main {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; flex: 1;
+  border: 0; background: transparent; padding: 2px; text-align: left; box-shadow: none;
+}
+.member-head-line { display: flex; align-items: center; gap: 4px; width: 100%; }
+.member-del {
+  flex: 0 0 auto; width: 22px; height: 22px; padding: 0; line-height: 1;
+  border-radius: var(--r-sm); border: 1px solid transparent; background: transparent;
+  color: var(--text-tertiary); font-size: 14px;
+}
+.member-del:hover { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pill-removable { display: inline-flex; align-items: center; gap: 4px; padding-right: 3px !important; }
+.pill-removable button {
+  width: 15px; height: 15px; padding: 0; line-height: 1; border: 0;
+  border-radius: 999px; background: transparent; color: var(--text-tertiary); font-size: 12px;
+}
+.pill-removable button:hover { color: var(--accent); background: var(--accent-soft); }
+.device-members { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.device-members input, .device-members select { width: 100%; font-size: 12px; padding: 5px 7px; }
+.member-mode {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  padding: 2px; border-radius: var(--r-sm);
+  background: var(--surface-solid); border: 1px solid var(--border);
+}
+.member-mode button {
+  border: 0; background: transparent; color: var(--text-tertiary);
+  font-size: 11px; padding: 3px 6px; border-radius: calc(var(--r-sm) - 2px); font-weight: 500;
+}
+.member-mode button.on { background: var(--surface-subtle); color: var(--text-primary); }
+.member-mode button.on.auto { background: var(--accent-soft); color: var(--accent); }
 .perm-tabs {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
   background: var(--surface-subtle); border: 1px solid var(--border);

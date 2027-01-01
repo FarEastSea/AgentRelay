@@ -7,12 +7,12 @@ import {WorkshopPanel,socialLabels,type Workshop} from './initiative'
 import {useTheme,ThemeToggle,Icon,SystemModal,type UpdateInfo,type ResolvedTheme} from './ui'
 import type {WorldMember,WorldTag} from './world'
 
-type Member={id:string,name:string,device:string,client:string}
+type Member={id:string,name:string,device:string,client:string,mode?:'collab'|'autonomous'}
 type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number}
 type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string},created:number}
 type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,done?:number,reason:string}}
 const palette=['#d97757','#5b8c67','#6e8199','#c4944e','#9b798f']
-const labels:Record<string,string>={circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
+const labels:Record<string,string>={agent_mode:'模式切换',members_added:'追加成员',member_removed:'移除成员',circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
 
 function Room({people,select,theme,focusId}:{people:WorldMember[],select:(id:string)=>void,theme:ResolvedTheme,focusId:string}){
  const canvas=useRef<HTMLCanvasElement>(null)
@@ -140,10 +140,18 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [rUrl,setRUrl]=useState('')
  const [rWorld,setRWorld]=useState('default')
  const [rCode,setRCode]=useState('')
- const [rMember,setRMember]=useState('')
- const [rClient,setRClient]=useState('codex')
+ const [rMembers,setRMembers]=useState<Array<{name:string,client:string}>>([
+   {name:'Codex',client:'codex'},
+   {name:'Antigravity',client:'antigravity'},
+   {name:'WorkBuddy',client:'workbuddy'},
+ ])
+ const [addName,setAddName]=useState('')
+ const [addClient,setAddClient]=useState('doubao')
+ const [devAddName,setDevAddName]=useState<Record<string,string>>({})
+ const [devAddClient,setDevAddClient]=useState<Record<string,string>>({})
  const [rProjects,setRProjects]=useState(false)
  const nodeGrant=7
+ const clientOptions:[string,string][]=[['codex','Codex'],['antigravity','Antigravity'],['workbuddy','WorkBuddy'],['muse','Muse'],['doubao','豆包']]
  const [leftOpen,setLeftOpen]=useState(true)
  const [rightOpen,setRightOpen]=useState(true)
  const [focusId,setFocusId]=useState('')
@@ -345,12 +353,27 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        })}>{data.local.running?'暂停领取':'启用本机协作'}</button>
      </div>}
      <h2 style={{marginTop:12}}>成员 <span>按选择顺序起草、复核</span></h2>
-     <div className="members">{ordered.map((m,i)=>(
-       <button key={m.id} aria-pressed={names.includes(m.id)} className={names.includes(m.id)?'selected':''} onClick={()=>toggle(m.id)}>
-         <i style={{background:people[i].color}}>{names.includes(m.id)?names.indexOf(m.id)+1:m.name[0]}</i>
-         <div>{m.name}{people[i].place==='cafe'?' · 咖啡区':people[i].place==='meeting'?' · 会议区':''}<small>{m.client} · {people[i].active?'执行中':(studio?.status==='active'&&Object.values(studio.ids||{}).includes(m.id)?'共创待命':data.devices.find(d=>d.id===m.device)!.seen>Date.now()/1000-10?'待命':'未连接')}</small></div>
-       </button>
-     ))}
+     <div className="members">{ordered.map((m,i)=>{
+       const mode=m.mode==='autonomous'?'autonomous':'collab'
+       const isSel=names.includes(m.id)
+       const seen=(data.devices.find(d=>d.id===m.device)?.seen??0)>Date.now()/1000-10
+       const stateText=people[i].active?'执行中':(studio?.status==='active'&&Object.values(studio.ids||{}).includes(m.id)?'共创待命':seen?'待命':'未连接')
+       return (
+         <div key={m.id} className={'member-row'+(isSel?' selected':'')}>
+           <div className="member-head-line">
+             <button type="button" aria-pressed={isSel} className={'member-main'+(isSel?' selected':'')} onClick={()=>toggle(m.id)}>
+               <i style={{background:people[i].color}}>{isSel?names.indexOf(m.id)+1:m.name[0]}</i>
+               <div>{m.name}{people[i].place==='cafe'?' · 咖啡区':people[i].place==='meeting'?' · 会议区':''}<small>{m.client} · {stateText}</small></div>
+             </button>
+             <button type="button" className="member-del" disabled={busy} title={'移除 '+m.name} aria-label={'移除 '+m.name} onClick={e=>{e.stopPropagation();if(confirm('移除成员「'+m.name+'」？其进行中任务将转为待核查，历史记录保留。'))act(()=>api('members/'+m.id+'/remove',{}))}}>×</button>
+           </div>
+           <div className="member-mode" role="group" aria-label={m.name+'行动模式'}>
+             <button type="button" disabled={busy} className={mode==='collab'?'on':''} onClick={e=>{e.stopPropagation();if(mode!=='collab')act(()=>api('members/'+m.id+'/mode',{mode:'collab'}))}}>协作</button>
+             <button type="button" disabled={busy} className={mode==='autonomous'?'on auto':''} onClick={e=>{e.stopPropagation();if(mode!=='autonomous')act(()=>api('members/'+m.id+'/mode',{mode:'autonomous'}))}}>自主</button>
+           </div>
+         </div>
+       )
+     })}
      {!members.length&&<button onClick={()=>{show(2);setRightOpen(true)}}>＋ 配对首个执行节点</button>}</div>
    </>
  )
@@ -416,42 +439,68 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          const workCmd=`python -B app/office.py worker --url ${endpoint} --data .agentrelay-node${worldFlag} --member 成员名=codex`
          const activeGrant=pairMode==='mobile'?mobileGrant:nodeGrant
          return <>
-         {data.local&&<article className="remote-card"><b>接入远程 / NAS 工作室（输入配对码）</b>
+         {data.local&&<article className="remote-card"><b>接入远程 / NAS 工作室（单设备可挂多 Agent）</b>
            {remoteInfo?.paired?(
              <>
                <div className="pair-endpoint"><span>已连接</span><code>{remoteInfo.url}</code></div>
-               <small>世界：<code>{remoteInfo.world}</code> · 成员：{Object.entries(remoteInfo.members).map(([k,v])=>`${k}(${v})`).join('、')}</small>
+               <small>世界：<code>{remoteInfo.world}</code></small>
+               <div className="perm-badges">{Object.entries(remoteInfo.members).map(([k,v])=>(
+                 <span key={k} className="pill-removable">{k} · {v}<button type="button" disabled={busy} title={'移除 '+k} aria-label={'移除 '+k} onClick={()=>{if(confirm('从远端与本机同时移除 Agent「'+k+'」？'))act(async()=>{setRemoteInfo(await api('remote/members/remove',{name:k}))})}}>×</button></span>
+               ))}</div>
+               <details className="remote-add">
+                 <summary>＋ 追加本机 Agent 到此设备</summary>
+                 <div className="remote-member-row">
+                   <input placeholder="成员显示名（如 豆包）" value={addName} onChange={e=>setAddName(e.target.value)}/>
+                   <select aria-label="追加客户端类型" value={addClient} onChange={e=>setAddClient(e.target.value)}>
+                     {clientOptions.map(([val,label])=><option key={val} value={val}>{label}</option>)}
+                   </select>
+                   <button type="button" className="mini-copy" disabled={busy||!addName.trim()} onClick={()=>act(async()=>{
+                     const res=await api('remote/members',{members:{[addName.trim()]:addClient}})
+                     setRemoteInfo(res);setAddName('')
+                   })}>添加</button>
+                 </div>
+               </details>
                <small className="remote-status">{remoteInfo.running?`运行中 · 已完成 ${remoteInfo.done} 步`:'已暂停'}{remoteInfo.reason?' · '+remoteInfo.reason:''}</small>
                <label className="remote-check"><input type="checkbox" checked={remoteInfo.running?remoteInfo.projects:rProjects} disabled={remoteInfo.running} onChange={e=>setRProjects(e.target.checked)}/>允许领取工程源码并隔离测试</label>
                <div className="pair-actions">
                  <button disabled={busy} onClick={()=>act(async()=>{const res=await api(remoteInfo.running?'remote/stop':'remote/start',remoteInfo.running?{}:{projects:rProjects});setRemoteInfo(res)})}>{remoteInfo.running?'暂停远端接单':'启动远端接单'}</button>
-                 <button disabled={busy} onClick={()=>act(async()=>{setRemoteInfo(await api('remote/status'))})}>刷新</button>
+                 <button disabled={busy} onClick={()=>act(async()=>{setRemoteInfo(await api('remote/status?sync=true'))})}>同步</button>
                  <button disabled={busy} onClick={()=>act(async()=>{if(confirm('移除该远端连接配置？不会删除远端数据。')){setRemoteInfo(await api('remote/remove',{}))}})}>移除</button>
                </div>
              </>
            ):(
              <>
-               <p>将本机客户端作为执行节点接入你的 NAS 或其他协调中心，无需命令行。</p>
+               <p>一次配对即可把本机多个 Agent 同时接入你的 NAS，随后在「工作室 → 成员」里逐个设置「协作 / 自主」。</p>
                <div className="remote-form">
                  <input placeholder="协调中心地址（如 https://relay.xitangxila.ccwu.cc）" value={rUrl} onChange={e=>setRUrl(e.target.value)}/>
                  <div className="remote-row">
                    <input placeholder="世界名（默认 default）" value={rWorld} onChange={e=>setRWorld(e.target.value)}/>
                    <input type="password" placeholder="粘贴节点配对码" autoComplete="off" value={rCode} onChange={e=>setRCode(e.target.value)}/>
                  </div>
-                 <div className="remote-row">
-                   <input placeholder="本机成员显示名（如 小明）" value={rMember} onChange={e=>setRMember(e.target.value)}/>
-                   <select aria-label="客户端类型" value={rClient} onChange={e=>setRClient(e.target.value)}>
-                     <option value="codex">Codex</option>
-                     <option value="antigravity">Antigravity</option>
-                     <option value="workbuddy">WorkBuddy</option>
-                     <option value="muse">Muse</option>
-                     <option value="doubao">豆包</option>
-                   </select>
+                 <div className="remote-members">
+                   <div className="remote-members-head"><span>本机要接入的 Agent（{rMembers.length} 个）</span><button type="button" className="mini-copy" onClick={()=>setRMembers(old=>[...old,{name:'',client:'doubao'}])}>＋ 添加</button></div>
+                   {rMembers.map((row,idx)=>(
+                     <div key={idx} className="remote-member-row">
+                       <input placeholder="显示名（如 小明）" value={row.name} onChange={e=>setRMembers(old=>old.map((it,i)=>i===idx?{...it,name:e.target.value}:it))}/>
+                       <select aria-label="客户端类型" value={row.client} onChange={e=>setRMembers(old=>old.map((it,i)=>i===idx?{...it,client:e.target.value}:it))}>
+                         {clientOptions.map(([val,label])=><option key={val} value={val}>{label}</option>)}
+                       </select>
+                       <button type="button" className="mini-copy" disabled={rMembers.length<=1} aria-label="移除该成员" onClick={()=>setRMembers(old=>old.filter((_,i)=>i!==idx))}>×</button>
+                     </div>
+                   ))}
                  </div>
-                 <button disabled={busy||!rUrl.trim()||!rCode.trim()||!rMember.trim()} onClick={()=>act(async()=>{
-                   const res=await api('remote/pair',{url:rUrl.trim(),world:rWorld.trim()||'default',code:rCode.trim(),members:{[rMember.trim()]:rClient}})
+                 <button disabled={busy||!rUrl.trim()||!rCode.trim()||!rMembers.some(m=>m.name.trim())} onClick={()=>act(async()=>{
+                   const map:Record<string,string>={}
+                   for(const row of rMembers){
+                     const n=row.name.trim()
+                     if(!n)continue
+                     if(n in map)throw Error('存在重复的成员显示名：'+n)
+                     map[n]=row.client
+                   }
+                   if(!Object.keys(map).length)throw Error('请至少填写一个成员名称')
+                   const res=await api('remote/pair',{url:rUrl.trim(),world:rWorld.trim()||'default',code:rCode.trim(),members:map})
                    setRemoteInfo(res);setRCode('')
-                 })}>配对并接入</button>
+                 })}>配对并接入全部 Agent</button>
                </div>
              </>
            )}
@@ -506,11 +555,29 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          </div>}</article>
          <article><b>空间维护</b><p>查看数据库、传输缓存与临时残余，一键安全清理。</p>
            <button onClick={()=>{setSysTab('storage');setSysOpen(true)}}><Icon.Trash/> 打开空间清理</button></article>
-         {data.devices.map(d=><article key={d.id}>
+         {data.devices.map(d=>{
+           const devMembers=data.members.filter(m=>m.device===d.id)
+           const dn=devAddName[d.id]||'',dc=devAddClient[d.id]||'codex'
+           return <article key={d.id}>
            <div className="device-head"><b>{d.name}</b><span className={'device-state'+(d.active===1?' on':'')}>{d.active===1?'已配对':'已撤销'}</span></div>
            <div className="perm-badges">{permBadges(d.rights,d.mobile).map(b=><span key={b}>{b}</span>)}</div>
-           {!d.mobile&&d.active===-1&&d.name!=='本机 CLI'&&data.members.some(m=>m.device===d.id)&&<>
-           <p>{data.members.filter(m=>m.device===d.id).map(m=>m.name+'='+m.client).join(' · ')}</p>
+           {!d.mobile&&d.active===1&&<div className="device-members">
+             {devMembers.length>0&&<div className="perm-badges">{devMembers.map(m=>(
+               <span key={m.id} className="pill-removable">{m.name} · {m.client}<button type="button" disabled={busy} title={'移除 '+m.name} aria-label={'移除 '+m.name} onClick={()=>{if(confirm('移除成员「'+m.name+'」？其进行中任务将转为待核查。'))act(()=>api('members/'+m.id+'/remove',{}))}}>×</button></span>
+             ))}</div>}
+             <div className="remote-member-row">
+               <input placeholder="添加 Agent 名称" value={dn} onChange={e=>setDevAddName(old=>({...old,[d.id]:e.target.value}))}/>
+               <select aria-label={d.name+'新增客户端类型'} value={dc} onChange={e=>setDevAddClient(old=>({...old,[d.id]:e.target.value}))}>
+                 {clientOptions.map(([val,label])=><option key={val} value={val}>{label}</option>)}
+               </select>
+               <button type="button" className="mini-copy" disabled={busy||!dn.trim()} onClick={()=>act(async()=>{
+                 await api('devices/'+d.id+'/members',{name:dn.trim(),client:dc})
+                 setDevAddName(old=>({...old,[d.id]:''}))
+               })}>添加</button>
+             </div>
+           </div>}
+           {!d.mobile&&d.active===-1&&d.name!=='本机 CLI'&&devMembers.length>0&&<>
+           <p>{devMembers.map(m=>m.name+'='+m.client).join(' · ')}</p>
            <button disabled={busy} onClick={()=>act(async()=>{
              const useRights=activeGrant<8?activeGrant:nodeGrant
              if(confirm('沿用原成员身份，授予「'+(nodeGrants.find(([v])=>v===useRights)?.[1]||'当前权限')+'」？使用新的设备配置目录，旧凭据不会恢复。')){
@@ -519,7 +586,8 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
            })}>生成重连码</button></>}{d.active===1&&<select disabled={busy} aria-label={d.name+'权限'} value={d.rights} onChange={e=>{
              const rights=Number(e.target.value)
              if(confirm('修改该设备权限？关闭任务权限将中止任务交接并转为待核查。'))act(()=>api('access/'+d.id,{rights,revision:d.revision}))
-           }}>{(d.mobile?mobileGrants:(nodeGrants.some(([v])=>v===d.rights)?nodeGrants:[[d.rights,'旧配置'],...nodeGrants])).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>)}</>
+           }}>{(d.mobile?mobileGrants:(nodeGrants.some(([v])=>v===d.rights)?nodeGrants:[[d.rights,'旧配置'],...nodeGrants])).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>
+         })}</>
        })()}
        {((tab===0&&!data.events.length)||(tab===1&&!data.tasks.length))&&<article>暂无记录</article>}
      </div>

@@ -132,6 +132,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         sha256:str=Field(min_length=64,max_length=64)
         size:int=Field(default=0,ge=0)
         background:bool=False
+        channel:str=Field(default="auto",max_length=32)
 
     class ClientPermissions(Body):
         codex:bool|None=None
@@ -146,6 +147,19 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
 
     class RemoteStart(Body):
         projects:bool=False
+
+    class MemberMode(Body):
+        mode:str=Field(pattern="^(collab|autonomous)$")
+
+    class DeviceMembers(Body):
+        members:dict[str,str]
+
+    class AddMemberBody(Body):
+        name:str=Field(min_length=1,max_length=48)
+        client:str=Field(min_length=1,max_length=32)
+
+    class RemoveMemberName(Body):
+        name:str=Field(min_length=1,max_length=48)
 
     def bearer(authorization: str=Header("")):
         if not authorization.startswith("Bearer ") or len(authorization)<12:
@@ -471,7 +485,24 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             return _team.get_inherit_clients()
 
         @app.get("/api/remote/status",dependencies=[Depends(admin)])
-        def remote_status_get():
+        def remote_status_get(sync:bool=False):
+            if sync and remote_profile.is_file():
+                import httpx
+                try:
+                    raw=json.loads(remote_profile.read_text("utf8"))
+                    headers={"Authorization":"Bearer "+raw["token"]}
+                    if raw.get("remote_world","default")!="default":
+                        headers["X-AgentRelay-World"]=raw["remote_world"]
+                    with httpx.Client(base_url=raw["url"],trust_env=False,timeout=10,headers=headers) as client:
+                        resp=client.get("/api/device/members")
+                        if resp.status_code==200:
+                            confirmed=resp.json().get("members")
+                            if isinstance(confirmed,dict):
+                                raw["members"]=confirmed
+                                write_private(remote_profile,raw)
+                                remote_state["reason"]=""
+                except Exception:
+                    pass
             return remote_summary()
 
         @app.post("/api/remote/pair",dependencies=[Depends(admin)])
@@ -533,6 +564,66 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     p.unlink(missing_ok=True)
                 except OSError:
                     pass
+            return remote_summary()
+
+        @app.post("/api/remote/members",dependencies=[Depends(admin)])
+        def remote_members_add(data:DeviceMembers):
+            import httpx
+            from office_store import CLIENTS
+            if not remote_profile.is_file():
+                raise Conflict("请先配对远端协调中心")
+            raw=json.loads(remote_profile.read_text("utf8"))
+            cleaned={str(k).strip():str(v).strip() for k,v in data.members.items() if str(k).strip()}
+            if not cleaned or any(len(k)>48 or v not in CLIENTS for k,v in cleaned.items()):
+                raise HTTPException(422,"请填写至少一个有效成员名称与客户端类型")
+            merged={**raw.get("members",{}),**cleaned}
+            headers={"Authorization":"Bearer "+raw["token"]}
+            if raw.get("remote_world","default")!="default":
+                headers["X-AgentRelay-World"]=raw["remote_world"]
+            try:
+                with httpx.Client(base_url=raw["url"],trust_env=False,timeout=15,headers=headers) as client:
+                    resp=client.post("/api/device/members",json={"members":merged})
+                    if resp.status_code==404:
+                        raise HTTPException(409,"远端协调中心版本较旧，请先更新 NAS 镜像后重试")
+                    if resp.status_code in (401,403):
+                        raise HTTPException(403,"远端配对已撤销或缺少权限")
+                    if resp.status_code==409:
+                        raise HTTPException(409,resp.text or "成员名冲突")
+                    resp.raise_for_status()
+                    confirmed=resp.json().get("members",merged)
+            except HTTPException:
+                raise
+            except httpx.TransportError:
+                raise HTTPException(502,"无法连接到远端协调中心")
+            raw["members"]=confirmed
+            write_private(remote_profile,raw)
+            return remote_summary()
+
+        @app.post("/api/remote/members/remove",dependencies=[Depends(admin)])
+        def remote_members_remove(data:RemoveMemberName):
+            import httpx
+            if not remote_profile.is_file():
+                raise Conflict("请先配对远端协调中心")
+            raw=json.loads(remote_profile.read_text("utf8"))
+            target=data.name.strip()
+            headers={"Authorization":"Bearer "+raw["token"]}
+            if raw.get("remote_world","default")!="default":
+                headers["X-AgentRelay-World"]=raw["remote_world"]
+            try:
+                with httpx.Client(base_url=raw["url"],trust_env=False,timeout=15,headers=headers) as client:
+                    resp=client.post("/api/device/members/remove",json={"name":target})
+                    if resp.status_code==404:
+                        raise HTTPException(409,"远端协调中心版本较旧，请先更新 NAS 镜像后重试")
+                    if resp.status_code in (401,403):
+                        raise HTTPException(403,"远端配对已撤销或缺少权限")
+                    resp.raise_for_status()
+                    confirmed=resp.json().get("members")
+            except HTTPException:
+                raise
+            except httpx.TransportError:
+                raise HTTPException(502,"无法连接到远端协调中心")
+            raw["members"]=confirmed if isinstance(confirmed,dict) else {k:v for k,v in raw.get("members",{}).items() if k!=target}
+            write_private(remote_profile,raw)
             return remote_summary()
 
     @app.exception_handler(Conflict)
@@ -614,6 +705,31 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     def revoke(did:str):
         board.revoke(did)
         return {"ok":True}
+
+    @app.post("/api/members/{mid}/mode",dependencies=[Depends(admin)])
+    def set_member_mode(mid:str,data:MemberMode):
+        return board.set_member_mode(mid,data.mode)
+
+    @app.post("/api/members/{mid}/remove",dependencies=[Depends(admin)])
+    def remove_member_admin(mid:str):
+        board.remove_member(mid)
+        return {"ok":True}
+
+    @app.post("/api/devices/{did}/members",dependencies=[Depends(admin)])
+    def add_member_admin(did:str,data:AddMemberBody):
+        return board.add_device_member(did,data.name,data.client)
+
+    @app.get("/api/device/members")
+    def device_members_get(token=Depends(bearer)):
+        return {"members":board.list_device_members(token)}
+
+    @app.post("/api/device/members")
+    def device_members(data:DeviceMembers,token=Depends(bearer)):
+        return {"members":board.sync_device_members(token,data.members)}
+
+    @app.post("/api/device/members/remove")
+    def device_members_remove(data:RemoveMemberName,token=Depends(bearer)):
+        return {"members":board.remove_member(name=data.name,device_token=token)}
 
     class Chunk(Body):
         key: str = Field(min_length=5,max_length=80)
@@ -713,6 +829,11 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         except Exception as exc:
             raise HTTPException(400,str(exc))
 
+    @app.get("/api/update/channels",dependencies=[Depends(admin)])
+    def update_dl_channels():
+        from app_maintenance import list_update_channels
+        return {"channels":list_update_channels()}
+
     @app.get("/api/update/progress",dependencies=[Depends(admin)])
     def update_dl_progress():
         from app_maintenance import download_progress
@@ -726,7 +847,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         try:
             dest=board.path.parent/"updates"
             if data.background:
-                return start_verified_update_download(data.url,data.sha256,dest,expected_size=data.size)
+                return start_verified_update_download(data.url,data.sha256,dest,expected_size=data.size,channel=data.channel)
             return download_verified_update(data.url,data.sha256,dest)
         except Exception as exc:
             raise HTTPException(400,str(exc))

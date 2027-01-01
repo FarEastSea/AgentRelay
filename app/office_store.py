@@ -52,6 +52,8 @@ class Board:
             CREATE INDEX IF NOT EXISTS access_device ON access_log(device,revision);
             CREATE TABLE IF NOT EXISTS members(
               id TEXT PRIMARY KEY, name TEXT UNIQUE, client TEXT, device TEXT);
+            CREATE TABLE IF NOT EXISTS agent_modes(
+              member TEXT PRIMARY KEY, mode TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS events(
               seq INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,actor TEXT,body TEXT,created REAL);
             CREATE INDEX IF NOT EXISTS public_notes ON events(seq) WHERE kind='note';
@@ -221,6 +223,92 @@ class Board:
                            (str(uuid4()), name, client, did))
             event(db,"paired",did,{"name":device["name"],"members":members})
         return token
+
+    def sync_device_members(self, token, members):
+        if not members:
+            raise Conflict("At least one member required")
+        with self.tx() as db:
+            did = self.device(db, token, 4)
+            existing = {row["name"]: row for row in db.execute("SELECT id,name,client,device FROM members")}
+            added = {}
+            for name, client in members.items():
+                clean = str(name or "").strip()
+                if client not in CLIENTS or not clean or len(clean) > 48:
+                    raise Conflict("Invalid member")
+                hit = existing.get(clean)
+                if hit:
+                    if hit["device"] != did:
+                        raise Conflict(f"成员名已被其他设备占用：{clean}")
+                    if hit["client"] != client:
+                        raise Conflict(f"成员 {clean} 的客户端类型已绑定为 {hit['client']}")
+                    continue
+                db.execute("INSERT INTO members VALUES(?,?,?,?)",
+                           (str(uuid4()), clean, client, did))
+                added[clean] = client
+            if added:
+                event(db, "members_added", did, {"members": added})
+            return dict(db.execute("SELECT name,client FROM members WHERE device=?", (did,)))
+
+    def set_member_mode(self, mid, mode):
+        if mode not in ("collab", "autonomous"):
+            raise Conflict("Invalid mode")
+        with self.tx() as db:
+            row = db.execute("SELECT name FROM members WHERE id=?", (mid,)).fetchone()
+            if not row:
+                raise Denied()
+            db.execute(
+                "INSERT INTO agent_modes(member,mode) VALUES(?,?) "
+                "ON CONFLICT(member) DO UPDATE SET mode=excluded.mode",
+                (mid, mode),
+            )
+            label = "自主创作" if mode == "autonomous" else "协作模式"
+            event(db, "agent_mode", "owner", {"id": mid, "name": row["name"], "text": f"切换为{label}"})
+        return {"ok": True, "id": mid, "mode": mode}
+
+    def list_device_members(self, token):
+        with self.tx() as db:
+            did = self.device(db, token, 4)
+            return dict(db.execute("SELECT name,client FROM members WHERE device=?", (did,)))
+
+    def add_device_member(self, did, name, client):
+        clean = str(name or "").strip()
+        if client not in CLIENTS or not clean or len(clean) > 48:
+            raise Conflict("Invalid member")
+        with self.tx() as db:
+            if not db.execute("SELECT 1 FROM devices WHERE id=? AND active=1", (did,)).fetchone():
+                raise Denied()
+            if db.execute("SELECT 1 FROM companions WHERE device=?", (did,)).fetchone():
+                raise Conflict("Mobile device cannot host agents")
+            hit = db.execute("SELECT id,device,client FROM members WHERE name=?", (clean,)).fetchone()
+            if hit:
+                raise Conflict(f"成员名已被占用：{clean}")
+            mid = str(uuid4())
+            db.execute("INSERT INTO members VALUES(?,?,?,?)", (mid, clean, client, did))
+            event(db, "members_added", "owner", {"members": {clean: client}})
+            return {"id": mid, "name": clean, "client": client, "device": did, "mode": "collab"}
+
+    def remove_member(self, mid=None, *, name=None, device_token=None):
+        with self.tx() as db:
+            did = self.device(db, device_token, 4) if device_token else None
+            if mid:
+                row = db.execute("SELECT id,name,client,device FROM members WHERE id=?", (mid,)).fetchone()
+            elif name:
+                row = db.execute("SELECT id,name,client,device FROM members WHERE name=?", (str(name).strip(),)).fetchone()
+            else:
+                raise Conflict("Missing member")
+            if not row:
+                raise Denied()
+            if did and row["device"] != did:
+                raise Denied()
+            db.execute(
+                "UPDATE work SET state='inspect',lease=NULL,until=NULL,version=version+1 "
+                "WHERE state IN ('open','running') AND assigned=?",
+                (row["id"],),
+            )
+            db.execute("DELETE FROM agent_modes WHERE member=?", (row["id"],))
+            db.execute("DELETE FROM members WHERE id=?", (row["id"],))
+            event(db, "member_removed", did or "owner", {"id": row["id"], "name": row["name"]})
+            return dict(db.execute("SELECT name,client FROM members WHERE device=?", (row["device"],)))
 
     @staticmethod
     def device(db, token,required=4):
@@ -491,5 +579,5 @@ class Board:
                 device["mobile"]=bool(db.execute("SELECT 1 FROM companions WHERE device=?",(device["id"],)).fetchone())
                 device["revision"],device["rights"]=self.access(db,device["id"])
             return dict(events=entries,devices=devices,
-                        members=rows("SELECT * FROM members"),
+                        members=[{**m,"mode":dict(db.execute("SELECT member,mode FROM agent_modes")).get(m["id"],"collab")} for m in rows("SELECT * FROM members")],
                         tasks=rows("SELECT w.id,w.goal,w.state,w.assigned,w.step,w.version,p.head,p.blocked,p.retries,(SELECT parent FROM lanes WHERE child=w.id) parent FROM work w LEFT JOIN shared_projects p ON p.work=w.id ORDER BY w.rowid DESC"))

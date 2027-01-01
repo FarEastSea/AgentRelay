@@ -54,14 +54,30 @@ const grants:[[number,string],...[number,string][]]=[[1,'只读白板'],[3,'白�
 
 function App(){
  const [phone,setPhone]=useState(false)
+ const [apiBase,setApiBase]=useState('')
  const [session,open]=useState({name:'default',secret:'',root:''})
  const themeState=useTheme()
  if(phone)return <MobileBoard close={()=>setPhone(false)} themeMode={themeState.mode} onCycleTheme={themeState.cycle}/>
- return <Workspace phone={()=>setPhone(true)} key={session.name} session={session} open={open} themeState={themeState}/>
+ return <Workspace phone={()=>setPhone(true)} key={session.name} session={session} open={open} apiBase={apiBase} setApiBase={setApiBase} themeState={themeState}/>
 }
 
-function Workspace({session,open,phone,themeState}:{phone:()=>void,session:{name:string,secret:string,root:string},open:(s:typeof session)=>void,themeState:ReturnType<typeof useTheme>}){
+function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=>void,session:{name:string,secret:string,root:string},open:(s:typeof session)=>void,apiBase:string,setApiBase:(u:string)=>void,themeState:ReturnType<typeof useTheme>}){
  const [token,setToken]=useState(session.secret),[key,setKey]=useState(''),[issue,error]=useState('')
+ const [tauriReady,setTauriReady]=useState(!('__TAURI_INTERNALS__' in window)||Boolean(apiBase))
+
+ useEffect(()=>{
+   const internals=(window as any).__TAURI_INTERNALS__
+   if(!internals?.invoke||(apiBase&&token)){setTauriReady(true);return}
+   internals.invoke('get_session').then((info:{ready:boolean,url:string,token:string,error:string})=>{
+     if(info?.ready&&info.url&&info.token){
+       setApiBase(info.url)
+       setToken(info.token)
+       if(!session.root)open({...session,root:info.token,secret:info.token})
+     }else if(info?.error){
+       error(info.error)
+     }
+   }).catch(()=>{}).finally(()=>setTauriReady(true))
+ },[])
  const [data,set]=useState<State>({members:[],events:[],tasks:[],devices:[]})
  const [scene,display]=useState(!matchMedia('(prefers-reduced-motion: reduce)').matches)
  const [workFiles,allowFiles]=useState(false)
@@ -89,11 +105,11 @@ function Workspace({session,open,phone,themeState}:{phone:()=>void,session:{name
 
  const root=session.root||token
  async function manage(body?:unknown){
-   const res=await fetch('/api/worlds',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+root,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+   const res=await fetch(apiBase+'/api/worlds',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+root,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
    if(!res.ok)throw Error('无法管理世界，请检查名称、权限或运行状态')
    return res.json()
  }
- useEffect(()=>{if(root)manage().then(d=>list([...d.worlds,...d.offline])).catch(()=>list([]))},[root])
+ useEffect(()=>{if(root&&(!('__TAURI_INTERNALS__' in window)||apiBase))manage().then(d=>list([...d.worlds,...d.offline])).catch(()=>list([]))},[root,apiBase])
  function switchTo(name:string,action='select'){
    if(!name)return
    act(async()=>{
@@ -107,7 +123,7 @@ function Workspace({session,open,phone,themeState}:{phone:()=>void,session:{name
  }
  const seq=useRef(0),request=useRef('')
  async function api(path:string,body?:unknown,t=token,signal?:AbortSignal){
-   const res=await fetch('/api/'+path,{signal,method:body?'POST':'GET',headers:{'X-AgentRelay-World':session.name,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+   const res=await fetch(apiBase+'/api/'+path,{signal,method:body?'POST':'GET',headers:{'X-AgentRelay-World':session.name,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
    const ver=res.headers.get('X-AgentRelay-Version')
    if(ver){
      if(!initialVer.current)initialVer.current=ver
@@ -117,7 +133,7 @@ function Workspace({session,open,phone,themeState}:{phone:()=>void,session:{name
    return (path.startsWith('project/')||path.startsWith('build/')||path.endsWith('?download=true'))?res.blob():res.json()
  }
  useEffect(()=>{
-   if(!token)return
+   if(!token||(('__TAURI_INTERNALS__' in window)&&!apiBase))return
    api('update/status').then(setUpdateInfo).catch(()=>{})
    let alive=true,timer:number,watch=''
    const controller=new AbortController()
@@ -138,12 +154,13 @@ function Workspace({session,open,phone,themeState}:{phone:()=>void,session:{name
      if(alive)timer=window.setTimeout(poll,delay)
    }
    poll();return ()=>{alive=false;controller.abort();clearTimeout(timer)}
- },[token])
+ },[token,apiBase])
  async function act(fn:()=>Promise<unknown>){
    if(busy)return
    lock(true);error('')
    try{await fn()}catch(e){error(String(e))}finally{lock(false)}
  }
+ if(!tauriReady)return <main className="login"><div className="logo">◈　AgentRelay</div><h1>正在启动工作室…</h1><p>正在连接本地协调服务，请稍候。</p></main>
  if(!token)return (
    <main className="login">
      <div className="logo">◈　AgentRelay</div>

@@ -45,6 +45,50 @@ def _open_desktop_window(address, folder, server):
     webbrowser.open(address)
 
 
+def start_sidecar(folder=None, world="default"):
+    """Headless backend mode for Tauri 2 desktop shell.
+
+    Binds a free loopback port, prints a single JSON readiness line for the
+    parent process, and shuts down cleanly when stdin closes.
+    """
+    import sys
+    folder = Path(folder) if folder else Path.home() / ".agentrelay-office"
+    path = folder / "owner.json"
+    if not path.exists():
+        write_private(path, secrets.token_urlsafe(32))
+    try:
+        from app_maintenance import cleanup_stale_temp
+        cleanup_stale_temp(86400)
+    except Exception:
+        pass
+    secret = json.loads(path.read_text("utf8"))
+    app = create_app(Board(folder / "office.sqlite3"), secret, local=True, world=world)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        address = f"http://127.0.0.1:{port}"
+        server = uvicorn.Server(
+            uvicorn.Config(app, access_log=False, proxy_headers=False, loop="asyncio", http="h11", ws="none")
+        )
+
+        def announce_and_watch():
+            while not server.started:
+                if server.should_exit:
+                    return
+                threading.Event().wait(0.05)
+            sys.stdout.write(json.dumps({"ready": True, "url": address, "token": secret}) + "\n")
+            sys.stdout.flush()
+            try:
+                while sys.stdin.read(1):
+                    pass
+            except (OSError, ValueError):
+                pass
+            server.should_exit = True
+
+        threading.Thread(target=announce_and_watch, daemon=True).start()
+        server.run(sockets=[sock])
+
+
 def start(folder=None,port=8765,world="default"):
     folder=folder or Path.home()/".agentrelay-office"
     path=folder/"owner.json"
@@ -74,7 +118,14 @@ def start(folder=None,port=8765,world="default"):
 
 if __name__=="__main__":
     import sys
-    if sys.argv[1:]==["check-cmake"]:
+    if sys.argv[1:2]==["sidecar"]:
+        import argparse
+        parser=argparse.ArgumentParser()
+        parser.add_argument("--data",type=Path,default=Path.home()/".agentrelay-office")
+        parser.add_argument("--world",default="default")
+        parsed=parser.parse_args(sys.argv[2:])
+        start_sidecar(parsed.data,parsed.world)
+    elif sys.argv[1:]==["check-cmake"]:
         from tests.smoke.smoke_cmake import main
         main()
     elif sys.argv[1:]==["check-native"]:

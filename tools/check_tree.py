@@ -44,7 +44,7 @@ def main():
         pos = i+2+size
         if size > 2_000_000 or TOKEN.search(data):
             errors.append(f"Oversize file or possible credential: {name}")
-        if name.endswith(".png"):
+        if name.endswith((".png", ".ico")):
             continue
         body = content[name] = data.decode("utf-8-sig")
         if name.endswith(".json"):

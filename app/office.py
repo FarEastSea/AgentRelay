@@ -388,8 +388,17 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         if world!="default" and selected not in ("default",world):
             return JSONResponse({},404)
         origin = request.headers.get("origin")
-        if origin and origin != str(request.base_url).rstrip("/"):
+        desktop_origins = {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
+        allow_origin = bool(origin and local and origin in desktop_origins)
+        if origin and origin != str(request.base_url).rstrip("/") and not allow_origin:
             return JSONResponse({},403)
+        if request.method == "OPTIONS" and allow_origin:
+            return JSONResponse({}, 204, headers={
+                "Access-Control-Allow-Origin": origin,
+                "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+                "Access-Control-Allow-Headers": "Authorization,Content-Type,X-AgentRelay-World,Idempotency-Key",
+                "Access-Control-Expose-Headers": "X-AgentRelay-Version",
+            })
         if request.method=="POST":
             size = request.headers.get("content-length","")
             limit=20*1024*1024 if local and request.url.path=="/api/studio" else 65536
@@ -400,6 +409,10 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             if not size.isdecimal() or len(size)>8 or int(size)>limit:
                 return JSONResponse({},413)
         response = await call_next(request)
+        if allow_origin:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Expose-Headers"] = "X-AgentRelay-Version"
+            response.headers["Vary"] = "Origin"
         response.headers["Cache-Control"]="no-store"
         response.headers["X-Content-Type-Options"]="nosniff"
         response.headers["X-AgentRelay-Version"]=app_version

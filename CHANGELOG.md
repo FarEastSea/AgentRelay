@@ -9,6 +9,7 @@
 ## [Unreleased]
 
 ### Added
+- 新增 Tauri 2 + Python Sidecar 原生桌面壳（`src-tauri/`），支持无黑框启动、单实例锁、系统托盘（关闭最小化到托盘/退出干净回收子进程）、本机免手动输令牌与 NSIS 标准安装卸载（[desktop.yml](.github/workflows/desktop.yml)）。
 - 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）独立客户端适配器，默认保留官方运行时完整能力，防提示注入改由数据边界标记与平台权限/沙箱层承担。
 - Windows 启动时改为优先以独立桌面应用窗口（Edge/Chrome `--app` 隔离窗口，无标签栏/地址栏）运行，关闭窗口自动退出本机服务。
 - 仓库转为公开后默认接入 GitHub Releases API 更新源（点击“检查更新”时触发，支持解析原生 `sha256` 摘要）。

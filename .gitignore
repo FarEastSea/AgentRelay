@@ -4,6 +4,8 @@
 /relay-lab*/
 /relay-mcp-lab-*/
 /artifacts/
+src-tauri/target/
+src-tauri/binaries/
 /data/
 /tls/
 /dist/

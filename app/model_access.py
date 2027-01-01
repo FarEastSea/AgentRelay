@@ -11,6 +11,8 @@ ENDPOINTS={
     "openai":("api.openai.com","/v1/chat/completions","OPENAI_API_KEY"),
     "deepseek":("api.deepseek.com","/chat/completions","DEEPSEEK_API_KEY"),
     "gemini":("generativelanguage.googleapis.com","/v1beta/openai/chat/completions","GEMINI_API_KEY"),
+    "muse":("api.meta.ai","/v1/chat/completions","MODEL_API_KEY"),
+    "doubao":("ark.cn-beijing.volces.com","/api/v3/chat/completions","ARK_API_KEY"),
     "ollama":(11434,"/v1/chat/completions",None),
     "lmstudio":(1234,"/v1/chat/completions",None),
 }

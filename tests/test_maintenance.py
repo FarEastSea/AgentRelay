@@ -74,6 +74,28 @@ class TestMaintenance(unittest.TestCase):
             self.assertFalse(old.exists())
             self.assertEqual(set(office_install.verify(target)), {office_install.APP})
 
+    def test_muse_and_doubao_registered_and_dispatch(self):
+        import model_access
+        import office_store
+        import team
+
+        for agent, api_env, model_env in (
+            ("muse", "MODEL_API_KEY", "MUSE_MODEL"),
+            ("doubao", "ARK_API_KEY", "DOUBAO_MODEL"),
+        ):
+            self.assertIn(agent, office_store.CLIENTS)
+            self.assertIn(agent, team.AGENTS)
+            self.assertIn(agent, model_access.ENDPOINTS)
+            with patch.dict(os.environ, {api_env: "synthetic", model_env: "demo-model"}, clear=False):
+                with patch("model_access.call", return_value="ok-api") as mock_call:
+                    self.assertEqual(team.run_assignment(".", agent, "ping"), "ok-api")
+                    self.assertEqual(mock_call.call_args.args[:2], (agent, "demo-model"))
+            with patch.dict(os.environ, {agent.upper() + "_CMD": json.dumps(["echo-cli", "--flag"])}, clear=False):
+                with patch("team.subprocess.run") as mock_run:
+                    mock_run.return_value.stdout = "ok-cli\n"
+                    self.assertEqual(team.run_assignment(".", agent, "ping"), "ok-cli")
+                    self.assertEqual(mock_run.call_args.args[0], ["echo-cli", "--flag"])
+
 
 if __name__ == "__main__":
     unittest.main()

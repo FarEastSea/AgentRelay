@@ -12,7 +12,7 @@ import settings
 import invite_store
 from edit_scope import FileSet
 
-AGENTS = ("antigravity","codex","workbuddy")
+AGENTS = ("antigravity","codex","workbuddy","muse","doubao")
 
 
 def ask(project,agent,prompt):
@@ -31,11 +31,50 @@ def run_assignment(project,agent,prompt):
                                "read-only","--skip-git-repo-check","-"],cwd=project,input=prompt,
                               encoding="utf8",capture_output=True,check=True,timeout=185,
                               creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0)).stdout.strip()
+    if agent in ("muse","doubao"):
+        return _run_configurable_agent(project,agent,prompt)
     import acp_client
     import sessions
     with acp_client.connect(sessions.acp_command(),project,prompt_timeout=165) as (rpc,_):
         sid = rpc("session/new",cwd=str(project),mcpServers=[])["sessionId"]
         return rpc("session/prompt",sessionId=sid,prompt=[dict(type="text",text=prompt)]).strip()
+
+
+def _run_configurable_agent(project,agent,prompt):
+    """Run Muse (Meta Muse CLI / Model API) or Doubao (Volcengine veCLI / Ark API).
+
+    Uses explicit environment configuration so credentials stay on the executing device:
+      - muse: MUSE_CMD (JSON argv) or MUSE_EXE, or MODEL_API_KEY + MUSE_MODEL
+      - doubao: DOUBAO_CMD (JSON argv) or DOUBAO_EXE, or ARK_API_KEY + DOUBAO_MODEL
+    """
+    import shutil
+    prefix = agent.upper()
+    raw_cmd = os.getenv(prefix + "_CMD", "").strip()
+    raw_exe = os.getenv(prefix + "_EXE", "").strip()
+    model_id = os.getenv(prefix + "_MODEL", "").strip()
+    api_env = "MODEL_API_KEY" if agent == "muse" else "ARK_API_KEY"
+    if raw_cmd:
+        cmd = json.loads(raw_cmd)
+        if not isinstance(cmd, list) or not cmd or not all(isinstance(x, str) for x in cmd):
+            raise ValueError(f"{prefix}_CMD must be a non-empty JSON string array")
+    elif raw_exe:
+        cmd = [raw_exe]
+    elif model_id and os.getenv(api_env):
+        import model_access
+        return model_access.call(agent, model_id, prompt).strip()
+    else:
+        default_bin = "muse" if agent == "muse" else "vecli"
+        found = shutil.which(default_bin)
+        if not found:
+            raise ValueError(
+                f"未检测到 {agent} 官方 CLI，请配置 {prefix}_CMD/{prefix}_EXE 或 {api_env}+{prefix}_MODEL"
+            )
+        cmd = [found]
+    return subprocess.run(
+        cmd, cwd=project, input=prompt, encoding="utf8",
+        capture_output=True, check=True, timeout=185,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    ).stdout.strip()
 
 
 def apply(scope,reply):

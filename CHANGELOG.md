@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### Added
+- 新增 `muse`（Meta Muse CLI / Model API）与 `doubao`（火山引擎 veCLI / Ark API）成员适配框架，支持多设备/云电脑节点通过环境变量安全接入。
+
 ### Changed
 - 将 Windows 安装维护向导重构为现代 WPF 宿主，支持真圆角、阴影、渐变与矢量图标。
 - 统一安装向导、Web 工作台与 3D 场景为暖米白 / 暖炭灰 + 陶土橙（Terracotta）光暗双主题配色。

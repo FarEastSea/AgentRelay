@@ -22,7 +22,7 @@ export const socialLabels:Record<string,string>={
  PROPOSE:'提议',JOIN:'加入',QUESTION:'提问',ANSWER:'回应',PASS:'放弃',DRAFT:'交付作品',ACCEPT:'通过',REVISE:'建议修改',
  active:'已开启',paused:'已暂停',inspect:'待核查',exhausted:'到达上限',stopped:'已停止',ended:'本轮结束',off:'未开启'
 }
-const clients:Record<string,string>={codex:'Codex',antigravity:'Antigravity',workbuddy:'WorkBuddy'}
+const clients:Record<string,string>={codex:'Codex',antigravity:'Antigravity',workbuddy:'WorkBuddy',muse:'Muse',doubao:'豆包'}
 function display(key:string){
  const [name,id]=key.split('-')
  return (clients[name]||name)+(id?' '+id:'')
@@ -51,7 +51,7 @@ function Access({p,api}:{p:Project,api:(path:string,body?:unknown)=>Promise<any>
  <label>成员席位<select value={alias} onChange={e=>pick(e.target.value,'')}>{p.team.map(a=><option key={a}>{a}</option>)}</select></label>
  <p>当前使用 {p.selected?.[alias]||base} · 原客户端保留原授权</p>
  {entries.map(([k,g])=><button key={k} onClick={()=>pick(alias,k)}>{k} {g.model} · {g.scope==='brief'?'需求':'完整'}</button>)}
- <label>候选服务<select value={dest} onChange={e=>pick(alias,e.target.value)}>{[...new Set(p.team.map(a=>a.split('-')[0])),'openai','deepseek','gemini','ollama','lmstudio'].map(k=><option key={k} value={k}>{clients[k]||k}</option>)}</select></label>
+ <label>候选服务<select value={dest} onChange={e=>pick(alias,e.target.value)}>{[...new Set(p.team.map(a=>a.split('-')[0])),'openai','deepseek','gemini','muse','doubao','ollama','lmstudio'].map(k=><option key={k} value={k}>{clients[k]||k}</option>)}</select></label>
  {!official&&<label>模型 ID<input value={model} maxLength={120} onChange={e=>id(e.target.value)}/><small>云服务从本机进程环境读取对应 API 密钥。请勿在此填写密钥。本地服务仅使用已加载的离线模型。</small></label>}
  {!own&&<><label>数据范围<select value={scope} onChange={e=>grant(e.target.value)}><option value="brief">仅提供手写需求</option><option value="full">完整项目与成员记忆</option></select></label>
  {scope==='brief'&&<label>独立需求<textarea value={summary} maxLength={2400} onChange={e=>describe(e.target.value)}/><small>仅可回复建议，切回原服务需由你操作。</small></label>}
@@ -68,7 +68,7 @@ export function WorkshopPanel({api,s,send,busy,manual,archive,download}:{api:(pa
     try{setPast({...await archive(offset),offset});warn(false)}
     catch{warn(true)}
  }
- const [allowed,setAllowed]=useState(Object.keys(clients))
+ const [allowed,setAllowed]=useState(['codex','antigravity','workbuddy'])
  const [rounds,setRounds]=useState(1),[budget,setBudget]=useState(12),[interval,setInterval]=useState(60)
  const [days,setDays]=useState(1)
  const ready=['off','ended','stopped'].includes(s.status)&&!s.busy
@@ -98,7 +98,7 @@ export function WorkshopPanel({api,s,send,busy,manual,archive,download}:{api:(pa
  const scopes=(t:string)=>t.split(/[\n,，]+/).map(x=>x.trim().replaceAll('\\','/')).filter(Boolean)
  const [build,setBuild]=useState(''),[testMode,setTestMode]=useState('script')
  const [pyDeps,usePy]=useState(false),[nodeDeps,useNode]=useState(false)
- const [counts,setCounts]=useState<Record<string,number>>({codex:1,antigravity:1,workbuddy:1})
+ const [counts,setCounts]=useState<Record<string,number>>({codex:1,antigravity:1,workbuddy:1,muse:1,doubao:1})
  const roster=allowed.flatMap(c=>Array.from({length:counts[c]},(_,n)=>n?c+'-'+(n+1):c))
  const [prepare,setPrepare]=useState(''),[checks,setChecks]=useState(''),[online,setOnline]=useState<string[]>([])
  const repo:Repo={prepare:scopes(prepare),checks:scopes(checks),restore:online,build:build.trim().replaceAll('\\','/'),mode:testMode,python_deps:pyDeps,node_deps:nodeDeps,root:root.trim(),read:scopes(read),write:scopes(write),entry:entry.trim().replaceAll('\\','/')}

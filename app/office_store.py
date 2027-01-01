@@ -10,7 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
-CLIENTS = ("codex", "antigravity", "workbuddy")
+CLIENTS = ("codex", "antigravity", "workbuddy", "muse", "doubao")
 LEASE = 300
 
 

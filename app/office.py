@@ -135,6 +135,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         size:int=Field(default=0,ge=0)
         background:bool=False
         channel:str=Field(default="auto",max_length=32)
+        custom_prefix:str=Field(default="",max_length=256)
 
     class ClientPermissions(Body):
         codex:bool|None=None
@@ -188,10 +189,11 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         def _normalize_origin(raw_url):
             clean=str(raw_url or "").strip().rstrip("/")
             ep=urlsplit(clean)
-            if (ep.scheme!="https" and not (ep.scheme=="http" and
-                    ep.hostname in ("127.0.0.1","localhost","::1"))) or ep.username is not None or ep.path or ep.query or ep.fragment or not ep.hostname:
+            if (ep.scheme not in ("https","http") or
+                    (ep.scheme=="http" and ep.hostname not in ("127.0.0.1","localhost","::1")) or
+                    ep.username is not None or ep.path or ep.query or ep.fragment or not ep.hostname):
                 raise HTTPException(422,"远端地址必须为纯 HTTPS 源（如 https://relay.example.com），不能含路径")
-            return clean
+            return f"{ep.scheme.lower()}://{ep.netloc.lower()}"
 
         def _probe_best_url(urls, preferred="auto"):
             import concurrent.futures
@@ -203,8 +205,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 return preferred
 
             def probe(u):
-                t0=time.monotonic()
                 for te in (False, True) if _use_system_proxy(u) else (False,):
+                    t0=time.monotonic()
                     try:
                         with httpx.Client(trust_env=te,timeout=3.5) as client:
                             r=client.get(u+"/api/health")
@@ -265,7 +267,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     active_url=_probe_best_url(urls,raw.get("preferred","auto"))
                     if active_url and active_url!=raw.get("url"):
                         raw["url"]=active_url
-                        write_private(remote_profile,raw)
+                        write_private(remote_profile,raw,replace=True)
                     try:
                         count=_worker(
                             active_url,remote_profile,raw["members"],
@@ -574,7 +576,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                             wlist=wresp.json().get("worlds")
                             if isinstance(wlist,list) and wlist:
                                 raw["worlds"]=wlist
-                        write_private(remote_profile,raw)
+                        write_private(remote_profile,raw,replace=True)
                 except Exception:
                     pass
             return remote_summary()
@@ -599,7 +601,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             raw["urls"]=cleaned
             raw["preferred"]=preferred
             raw["url"]=_probe_best_url(cleaned,preferred)
-            write_private(remote_profile,raw)
+            write_private(remote_profile,raw,replace=True)
             remote_state["reason"]=""
             return remote_summary()
 
@@ -640,7 +642,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 raise HTTPException(502,"无法连接到远端协调中心，请检查网络或地址")
             except (KeyError,ValueError):
                 raise HTTPException(502,"远端协调中心返回格式异常")
-            write_private(remote_profile,dict(token=token,url=url,members=cleaned,remote_world=matched_world,worlds=world_list))
+            write_private(remote_profile,dict(token=token,url=url,urls=[url],preferred="auto",members=cleaned,remote_world=matched_world,worlds=world_list))
             remote_state.update(running=False,done=0,projects=False,reason="")
             return remote_summary()
 
@@ -708,7 +710,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心")
             raw["members"]=confirmed
-            write_private(remote_profile,raw)
+            write_private(remote_profile,raw,replace=True)
             return remote_summary()
 
         @app.post("/api/remote/members/remove",dependencies=[Depends(admin)])
@@ -737,7 +739,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心")
             raw["members"]=confirmed if isinstance(confirmed,dict) else {k:v for k,v in raw.get("members",{}).items() if k!=target}
-            write_private(remote_profile,raw)
+            write_private(remote_profile,raw,replace=True)
             return remote_summary()
 
     @app.exception_handler(Conflict)
@@ -751,21 +753,32 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
-        selected=request.headers.get("x-agentrelay-world","default")
-        if world!="default" and selected not in ("default",world):
-            return JSONResponse({},404)
         origin = request.headers.get("origin")
         desktop_origins = {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
         allow_origin = bool(origin and local and origin in desktop_origins)
+
+        def finish(resp):
+            if allow_origin:
+                resp.headers["Access-Control-Allow-Origin"] = origin
+                resp.headers["Access-Control-Expose-Headers"] = "X-AgentRelay-Version"
+                resp.headers["Vary"] = "Origin"
+            resp.headers["Cache-Control"]="no-store"
+            resp.headers["X-Content-Type-Options"]="nosniff"
+            resp.headers["X-AgentRelay-Version"]=app_version
+            resp.headers["Content-Security-Policy"]=("default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                                      "img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'")
+            return resp
+
+        selected=request.headers.get("x-agentrelay-world","default")
+        if world!="default" and selected not in ("default",world):
+            return finish(JSONResponse({"detail":"未找到对应世界"},404))
         if origin and origin != str(request.base_url).rstrip("/") and not allow_origin:
-            return JSONResponse({},403)
+            return finish(JSONResponse({"detail":"来源地址不被允许"},403))
         if request.method == "OPTIONS" and allow_origin:
-            return JSONResponse({}, 204, headers={
-                "Access-Control-Allow-Origin": origin,
+            return finish(JSONResponse({}, 204, headers={
                 "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
                 "Access-Control-Allow-Headers": "Authorization,Content-Type,X-AgentRelay-World,Idempotency-Key",
-                "Access-Control-Expose-Headers": "X-AgentRelay-Version",
-            })
+            }))
         if request.method=="POST":
             size = request.headers.get("content-length","")
             limit=20*1024*1024 if local and request.url.path=="/api/studio" else 65536
@@ -774,18 +787,14 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
             if request.url.path=="/api/shared/chunk":
                 limit=3*1024*1024
             if not size.isdecimal() or len(size)>8 or int(size)>limit:
-                return JSONResponse({},413)
-        response = await call_next(request)
-        if allow_origin:
-            response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Access-Control-Expose-Headers"] = "X-AgentRelay-Version"
-            response.headers["Vary"] = "Origin"
-        response.headers["Cache-Control"]="no-store"
-        response.headers["X-Content-Type-Options"]="nosniff"
-        response.headers["X-AgentRelay-Version"]=app_version
-        response.headers["Content-Security-Policy"]=("default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                                      "img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'")
-        return response
+                return finish(JSONResponse({"detail":"请求体大小超出限制或缺少 Content-Length"},413))
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            import logging
+            logging.exception("Unhandled error in %s %s", request.method, request.url.path)
+            response = JSONResponse({"detail": f"内部错误（{type(exc).__name__}）"}, 500)
+        return finish(response)
 
     if hub:
         app.get("/api/worlds",dependencies=[Depends(admin)])(hub.listing)
@@ -965,6 +974,11 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         from app_maintenance import download_progress
         return download_progress()
 
+    @app.post("/api/update/cancel",dependencies=[Depends(admin)])
+    def update_dl_cancel():
+        from app_maintenance import cancel_update_download
+        return cancel_update_download()
+
     @app.post("/api/update/download",dependencies=[Depends(admin)])
     def update_download(data:UpdateDownload):
         from app_maintenance import deployment_mode, download_verified_update, start_verified_update_download
@@ -973,7 +987,10 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
         try:
             dest=board.path.parent/"updates"
             if data.background:
-                return start_verified_update_download(data.url,data.sha256,dest,expected_size=data.size,channel=data.channel)
+                return start_verified_update_download(
+                    data.url,data.sha256,dest,
+                    expected_size=data.size,channel=data.channel,custom_prefix=data.custom_prefix
+                )
             return download_verified_update(data.url,data.sha256,dest)
         except Exception as exc:
             raise HTTPException(400,str(exc))
@@ -1093,7 +1110,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
     return app
 
 
-def write_private(path, data):
+def write_private(path, data, *, replace=False):
     path.parent.mkdir(parents=True,exist_ok=True)
     fd,tmp=tempfile.mkstemp(dir=path.parent,prefix=".office-")
     try:
@@ -1101,7 +1118,9 @@ def write_private(path, data):
             json.dump(data,f)
             f.flush()
             os.fsync(f.fileno())
-        if os.name=="nt":
+        if replace:
+            os.replace(tmp,path)
+        elif os.name=="nt":
             os.rename(tmp,path)
         else:
             os.link(tmp,path)

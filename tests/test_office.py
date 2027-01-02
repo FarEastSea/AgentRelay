@@ -135,3 +135,14 @@ class BoardTests(TestCase):
             run.assert_called_once()
         self.assertFalse(Path(str(profile)+".pending").exists())
         self.assertEqual(self.board.claim(self.b)["history"],["delivered"])
+
+    def test_write_private_exclusive_vs_replace(self):
+        import json, office
+        target=self.db.parent/"cfg.json"
+        office.write_private(target,{"v":1})
+        self.assertEqual(json.loads(target.read_text("utf8")),{"v":1})
+        with self.assertRaises(FileExistsError):
+            office.write_private(target,{"v":2})
+        self.assertEqual(json.loads(target.read_text("utf8")),{"v":1})
+        office.write_private(target,{"v":2},replace=True)
+        self.assertEqual(json.loads(target.read_text("utf8")),{"v":2})

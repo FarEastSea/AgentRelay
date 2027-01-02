@@ -207,7 +207,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
    }
    if(!res.ok){
      let detail=''
-     try{const j=await res.json();if(typeof j?.detail==='string')detail=j.detail;else if(Array.isArray(j?.detail)&&j.detail[0]?.msg)detail=j.detail[0].msg}catch{}
+     try{const j=await res.json();if(typeof j?.detail==='string')detail=j.detail;else if(typeof j?.error==='string')detail=j.error;else if(Array.isArray(j?.detail)&&j.detail[0]?.msg)detail=j.detail[0].msg}catch{}
      throw Error(res.status===403?(detail||'访问令牌无效'):res.status===409?(detail||'状态已改变，请核对后再操作'):detail||('请求失败 '+res.status))
    }
    return (path.startsWith('project/')||path.startsWith('build/')||path.endsWith('?download=true'))?res.blob():res.json()
@@ -438,49 +438,64 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          const workCmd=`python -B app/office.py worker --url ${endpoint} --data .agentrelay-node${worldFlag} --member 成员名=codex`
          const activeGrant=pairMode==='mobile'?mobileGrant:nodeGrant
          return <>
-         {data.local&&<article className="remote-card"><b>接入远程 / NAS 工作室</b>
+         {data.local&&<details className="panel-section remote-card" open>
+           <summary>
+             <b>接入远程 / NAS 工作室</b>
+             {remoteInfo?.paired&&<span className="sec-meta">{remoteInfo.running?`运行中 · ${remoteInfo.done} 步`:'已配对'}</span>}
+           </summary>
+           <div className="panel-section-body">
            {remoteInfo?.paired?(
              <>
-               <div className="pair-endpoint"><span>当前线路</span><code>{remoteInfo.url}</code></div>
-               <div className="field-group" style={{margin:'6px 0'}}>
-                 <label style={{display:'block',fontSize:'11px',color:'var(--text-tertiary)',marginBottom:'3px'}}>站点线路（支持多地址自动测速切换）</label>
-                 <select aria-label="选择站点线路" value={remoteInfo.preferred||'auto'} onChange={e=>{
-                   const nextPref=e.target.value
-                   const urls=remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]
-                   act(async()=>{setRemoteInfo(await api('remote/endpoints',{urls,preferred:nextPref}))})
-                 }}>
-                   <option value="auto">自动优选最快可达线路</option>
-                   {(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]).map(u=>(
-                     <option key={u} value={u}>{u}</option>
-                   ))}
-                 </select>
-                 <div className="remote-member-row" style={{marginTop:'5px',gridTemplateColumns:'minmax(0,1fr) auto'}}>
-                   <input placeholder="添加备用地址（如 https://relay.example.com）" value={altUrl} onChange={e=>setAltUrl(e.target.value)}/>
-                   <button type="button" className="mini-copy" disabled={busy||!altUrl.trim()} onClick={()=>act(async()=>{
-                     const urls=[...(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]),altUrl.trim()]
-                     setRemoteInfo(await api('remote/endpoints',{urls,preferred:remoteInfo.preferred||'auto'}))
-                     setAltUrl('')
-                   })}>添加线路</button>
+               <details className="sub-section">
+                 <summary>
+                   <span>线路与世界</span>
+                   <code className="sec-meta">{remoteInfo.url.replace(/^https?:\/\//,'')} · {remoteInfo.world==='default'?'default':remoteInfo.world}</code>
+                 </summary>
+                 <div className="sub-section-body">
+                   <select aria-label="选择站点线路" value={remoteInfo.preferred||'auto'} onChange={e=>{
+                     const nextPref=e.target.value
+                     const urls=remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]
+                     act(async()=>{setRemoteInfo(await api('remote/endpoints',{urls,preferred:nextPref}))})
+                   }}>
+                     <option value="auto">自动优选最快可达线路</option>
+                     {(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]).map(u=>(
+                       <option key={u} value={u}>{u}</option>
+                     ))}
+                   </select>
+                   <div className="remote-member-row" style={{gridTemplateColumns:'minmax(0,1fr) auto'}}>
+                     <input placeholder="添加备用地址（如 https://relay.example.com）" value={altUrl} onChange={e=>setAltUrl(e.target.value)}/>
+                     <button type="button" className="mini-copy" disabled={busy||!altUrl.trim()} onClick={()=>act(async()=>{
+                       const urls=[...(remoteInfo.urls&&remoteInfo.urls.length?remoteInfo.urls:[remoteInfo.url]),altUrl.trim()]
+                       setRemoteInfo(await api('remote/endpoints',{urls,preferred:remoteInfo.preferred||'auto'}))
+                       setAltUrl('')
+                     })}>添加</button>
+                   </div>
+                   {(remoteInfo.urls&&remoteInfo.urls.length>1)&&<div className="perm-badges">
+                     {remoteInfo.urls.map(u=>(
+                       <span key={u} className="pill-removable">{u.replace(/^https?:\/\//,'')}<button type="button" disabled={busy} title={'移除 '+u} aria-label={'移除 '+u} onClick={()=>act(async()=>{
+                         const nextUrls=(remoteInfo.urls||[]).filter(x=>x!==u)
+                         const nextPref=remoteInfo.preferred===u?'auto':(remoteInfo.preferred||'auto')
+                         setRemoteInfo(await api('remote/endpoints',{urls:nextUrls,preferred:nextPref}))
+                       })}>×</button></span>
+                     ))}
+                   </div>}
+                   <select aria-label="选择已接入世界" value={remoteInfo.world} onChange={e=>{
+                     const picked=e.target.value
+                     if(picked!==remoteInfo.world){
+                       error('当前配对码已绑定世界「'+(remoteInfo.world==='default'?'默认世界 (default)':remoteInfo.world)+'」，如需接入「'+(picked==='default'?'默认世界 (default)':picked)+'」请先移除并用该世界的配对码配对')
+                     }
+                   }}>
+                     {(remoteInfo.worlds&&remoteInfo.worlds.length?remoteInfo.worlds:[remoteInfo.world]).map(w=>(
+                       <option key={w} value={w}>{w==='default'?'默认世界 (default)':w}{w===remoteInfo.world?'（当前）':''}</option>
+                     ))}
+                   </select>
                  </div>
-               </div>
-               <div className="field-group" style={{margin:'6px 0'}}>
-                 <label style={{display:'block',fontSize:'11px',color:'var(--text-tertiary)',marginBottom:'3px'}}>已接入世界（配对成功后由服务端自动返回）</label>
-                 <select aria-label="选择已接入世界" value={remoteInfo.world} onChange={e=>{
-                   const picked=e.target.value
-                   if(picked!==remoteInfo.world){
-                     error('当前配对码已绑定世界「'+(remoteInfo.world==='default'?'默认世界 (default)':remoteInfo.world)+'」，如需接入「'+(picked==='default'?'默认世界 (default)':picked)+'」请先移除并用该世界的配对码配对')
-                   }
-                 }}>
-                   {(remoteInfo.worlds&&remoteInfo.worlds.length?remoteInfo.worlds:[remoteInfo.world]).map(w=>(
-                     <option key={w} value={w}>{w==='default'?'默认世界 (default)':w}{w===remoteInfo.world?'（当前已绑定）':''}</option>
-                   ))}
-                 </select>
-               </div>
-               <small>已接入本机 Agent（{Object.keys(remoteInfo.members).length} 个）：</small>
+               </details>
+               <small>本机 Agent（{Object.keys(remoteInfo.members).length}）</small>
                {Object.keys(remoteInfo.members).length>0?<div className="perm-badges">{Object.entries(remoteInfo.members).map(([k,v])=>(
                  <span key={k} className="pill-removable">{k} · {v}<button type="button" disabled={busy} title={'移除 '+k} aria-label={'移除 '+k} onClick={()=>{if(confirm('从远端与本机同时移除 Agent「'+k+'」？'))act(async()=>{setRemoteInfo(await api('remote/members/remove',{name:k}))})}}>×</button></span>
-               ))}</div>:<small>暂未接入 Agent，请先在下方点选要启用的本机客户端。</small>}
-               <div className="perm-checks" style={{margin:'6px 0'}}>
+               ))}</div>:<small>点选下方客户端接入远端世界</small>}
+               <div className="perm-checks" style={{margin:'4px 0'}}>
                  {clientOptions.map(([cid,label])=>{
                    const added=Object.values(remoteInfo.members).includes(cid)
                    return <button key={cid} type="button" className="mini-copy" disabled={busy||added} onClick={()=>act(async()=>{
@@ -501,17 +516,16 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
                    })}>添加</button>
                  </div>
                </details>
-               <small className="remote-status">{remoteInfo.running?`运行中 · 已完成 ${remoteInfo.done} 步`:'已暂停'}{remoteInfo.reason?' · '+remoteInfo.reason:''}</small>
+               {remoteInfo.reason&&<small className="remote-status">{remoteInfo.reason}</small>}
                <label className="remote-check"><input type="checkbox" checked={remoteInfo.running?remoteInfo.projects:rProjects} disabled={remoteInfo.running} onChange={e=>setRProjects(e.target.checked)}/>允许领取工程源码并隔离测试</label>
                <div className="pair-actions">
-                 <button disabled={busy||(!remoteInfo.running&&!Object.keys(remoteInfo.members).length)} onClick={()=>act(async()=>{const res=await api(remoteInfo.running?'remote/stop':'remote/start',remoteInfo.running?{}:{projects:rProjects});setRemoteInfo(res)})}>{remoteInfo.running?'暂停远端接单':'启动远端接单'}</button>
+                 <button disabled={busy||(!remoteInfo.running&&!Object.keys(remoteInfo.members).length)} onClick={()=>act(async()=>{const res=await api(remoteInfo.running?'remote/stop':'remote/start',remoteInfo.running?{}:{projects:rProjects});setRemoteInfo(res)})}>{remoteInfo.running?'暂停接单':'启动接单'}</button>
                  <button disabled={busy} onClick={()=>act(async()=>{setRemoteInfo(await api('remote/status?sync=true'))})}>同步</button>
                  <button disabled={busy} onClick={()=>act(async()=>{if(confirm('移除该远端连接配置？不会删除远端数据。')){setRemoteInfo(await api('remote/remove',{}))}})}>移除</button>
                </div>
              </>
            ):(
              <>
-               <p>只需填写协调中心地址与配对码即可完成鉴权配对；配对成功后会自动加载世界列表并让你选择要接入的本机 Agent。</p>
                <div className="remote-form">
                  <input placeholder="协调中心地址（如 https://relay.example.com）" value={rUrl} onChange={e=>setRUrl(e.target.value)}/>
                  <input type="password" placeholder="粘贴设备配对码" autoComplete="off" value={rCode} onChange={e=>setRCode(e.target.value)}/>
@@ -522,62 +536,74 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
                </div>
              </>
            )}
-         </article>}
-         <article><b>生成配对码（邀请其他设备）</b>
-         <div className="pair-endpoint"><span>当前地址</span><code>{endpoint}</code><button type="button" className="mini-copy" onClick={()=>copyText('url',endpoint)}>{copied==='url'?'已复制':'复制'}</button></div>
-         {isLoopback&&<div className="pair-warn">当前是本机协调中心，仅限本机访问。跨设备或手机配对请在浏览器打开公网/NAS 协调中心（例如 HTTPS 地址）后再生成配对码。</div>}
-         <div className="perm-tabs" role="tablist" aria-label="配对设备类型">
-           <button type="button" className={pairMode==='node'?'on':''} onClick={()=>setPairMode('node')}>接入设备（运行 Agent）</button>
-           <button type="button" className={pairMode==='mobile'?'on':''} onClick={()=>setPairMode('mobile')}>手机 / 随身白板</button>
-         </div>
-         {pairMode==='node'?(
-           <div className="perm-panel">
-             <small>默认赋予完整设备通信与接单权限；后续的「协作 / 自主创作」行动模式统一在 Agent 成员层管理。</small>
-             <button disabled={busy} onClick={()=>act(async()=>{const n=prompt('设备名称（例如：主力机 / 云端电脑）');if(n){const r=await api('codes',{name:n,rights:nodeGrant});setPairKind('node');setPairTarget(n);pair(r.code)}})}>生成设备配对码</button>
            </div>
-         ):(
-           <div className="perm-panel">
-             <div className="perm-radio-list">
-               {mobileTiers.map(([val,title,desc])=>(
-                 <label key={val} className={'perm-tier'+(mobileGrant===val?' on':'')}>
-                   <input type="radio" name="mobileGrant" checked={mobileGrant===val} onChange={()=>setMobileGrant(val)}/>
-                   <span><b>{title}</b><small>{desc}</small></span>
-                 </label>
-               ))}
+         </details>}
+         <details className="panel-section" open={!data.local||!isLoopback||Boolean(code)}>
+           <summary>
+             <b>生成配对码</b>
+             <span className="sec-meta">{isLoopback?'仅本机':'邀请设备/手机'}</span>
+           </summary>
+           <div className="panel-section-body">
+           <div className="pair-endpoint"><span>地址</span><code>{endpoint}</code><button type="button" className="mini-copy" onClick={()=>copyText('url',endpoint)}>{copied==='url'?'已复制':'复制'}</button></div>
+           {isLoopback&&<div className="pair-warn">当前为本机地址，跨设备配对请打开公网/NAS 地址后再生成。</div>}
+           <div className="perm-tabs" role="tablist" aria-label="配对设备类型">
+             <button type="button" className={pairMode==='node'?'on':''} onClick={()=>setPairMode('node')}>接入设备</button>
+             <button type="button" className={pairMode==='mobile'?'on':''} onClick={()=>setPairMode('mobile')}>手机白板</button>
+           </div>
+           {pairMode==='node'?(
+             <div className="perm-panel">
+               <button disabled={busy} onClick={()=>act(async()=>{const n=prompt('设备名称（例如：主力机 / 云端电脑）');if(n){const r=await api('codes',{name:n,rights:nodeGrant});setPairKind('node');setPairTarget(n);pair(r.code)}})}>生成设备配对码</button>
              </div>
-             <button disabled={busy} onClick={()=>act(async()=>{const n=prompt('手机显示名');if(n){const r=await api('codes',{name:n,rights:mobileGrant,mobile:true});setPairKind('mobile');setPairTarget(n);pair(r.code)}})}>生成手机配对码</button>
-           </div>
-         )}
-         <small>配对码 5 分钟内有效且只能使用一次；手机访问最长有效 8 小时。</small>
-         {code&&<div className="pair-secret">
-           <div className="pair-secret-head"><strong>{pairKind==='mobile'?'手机配对码':'设备配对码'}{pairTarget?' · '+pairTarget:''}（世界：{session.name==='default'?'默认世界 / default':session.name}）</strong><button type="button" className="mini-copy" onClick={()=>copyText('code',code)}>{copied==='code'?'已复制':'复制配对码'}</button></div>
-           <p className="pair-code">{code}</p>
-           {pairKind==='mobile'?(
-             <ol className="pair-steps">
-               <li>手机浏览器打开：<code>{endpoint}</code></li>
-               <li>点击登录页「使用手机配对码」</li>
-               <li>世界名称填 <code>{session.name}</code>，粘贴上方配对码进入</li>
-             </ol>
            ):(
-             <ol className="pair-steps">
-               <li>桌面端可直接在「节点 → 接入远程 / NAS 工作室」填入地址与配对码一键接入；</li>
-               <li>无界面的云端/Linux 节点可运行命令，按提示粘贴配对码（客户端支持 <code>codex</code> / <code>antigravity</code> / <code>workbuddy</code> / <code>muse</code> / <code>doubao</code>）：
-                 <div className="cmd-box"><code>{pairCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('pair',pairCmd)}>{copied==='pair'?'已复制':'复制'}</button></div>
-               </li>
-               <li>配对完成后启动接单进程：
-                 <div className="cmd-box"><code>{workCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('work',workCmd)}>{copied==='work'?'已复制':'复制'}</button></div>
-               </li>
-             </ol>
+             <div className="perm-panel">
+               <div className="perm-radio-list">
+                 {mobileTiers.map(([val,title,desc])=>(
+                   <label key={val} className={'perm-tier'+(mobileGrant===val?' on':'')}>
+                     <input type="radio" name="mobileGrant" checked={mobileGrant===val} onChange={()=>setMobileGrant(val)}/>
+                     <span><b>{title}</b><small>{desc}</small></span>
+                   </label>
+                 ))}
+               </div>
+               <button disabled={busy} onClick={()=>act(async()=>{const n=prompt('手机显示名');if(n){const r=await api('codes',{name:n,rights:mobileGrant,mobile:true});setPairKind('mobile');setPairTarget(n);pair(r.code)}})}>生成手机配对码</button>
+             </div>
            )}
-           <button type="button" onClick={()=>{pair('');setPairTarget('')}}>隐藏配对码</button>
-         </div>}</article>
-         <article><b>空间维护</b><p>查看数据库、传输缓存与临时残余，一键安全清理。</p>
-           <button onClick={()=>{setSysTab('storage');setSysOpen(true)}}><Icon.Trash/> 打开空间清理</button></article>
+           <small>5 分钟有效、单次使用；手机访问最长 8 小时。</small>
+           {code&&<div className="pair-secret">
+             <div className="pair-secret-head"><strong>{pairKind==='mobile'?'手机配对码':'设备配对码'}{pairTarget?' · '+pairTarget:''}（{session.name==='default'?'default':session.name}）</strong><button type="button" className="mini-copy" onClick={()=>copyText('code',code)}>{copied==='code'?'已复制':'复制配对码'}</button></div>
+             <p className="pair-code">{code}</p>
+             {pairKind==='mobile'?(
+               <ol className="pair-steps">
+                 <li>手机打开 <code>{endpoint}</code></li>
+                 <li>登录页选「使用手机配对码」，世界填 <code>{session.name}</code></li>
+               </ol>
+             ):(
+               <ol className="pair-steps">
+                 <li>桌面端在「接入远程 / NAS 工作室」填入地址与配对码；</li>
+                 <li>命令行节点（支持 <code>codex</code> / <code>antigravity</code> / <code>workbuddy</code> / <code>muse</code> / <code>doubao</code>）：
+                   <div className="cmd-box"><code>{pairCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('pair',pairCmd)}>{copied==='pair'?'已复制':'复制'}</button></div>
+                 </li>
+                 <li>启动接单：
+                   <div className="cmd-box"><code>{workCmd}</code><button type="button" className="mini-copy" onClick={()=>copyText('work',workCmd)}>{copied==='work'?'已复制':'复制'}</button></div>
+                 </li>
+               </ol>
+             )}
+             <button type="button" onClick={()=>{pair('');setPairTarget('')}}>隐藏配对码</button>
+           </div>}
+           </div>
+         </details>
+         <div className="compact-action-row">
+           <span><Icon.Trash/> 空间维护</span>
+           <button type="button" className="mini-copy" onClick={()=>{setSysTab('storage');setSysOpen(true)}}>清理</button>
+         </div>
          {data.devices.map(d=>{
            const devMembers=data.members.filter(m=>m.device===d.id)
            const dn=devAddName[d.id]||'',dc=devAddClient[d.id]||'codex'
-           return <article key={d.id}>
-           <div className="device-head"><b>{d.name}</b><span className={'device-state'+(d.active===1?' on':'')}>{d.active===1?'已配对':'已撤销'}</span></div>
+           return <details key={d.id} className="panel-section" open={d.active===1&&!d.mobile&&d.name!=='本机 CLI'}>
+           <summary>
+             <b>{d.name}</b>
+             <span className={'device-state'+(d.active===1?' on':'')}>{d.active===1?'已配对':'已撤销'}{devMembers.length?` · ${devMembers.length}`:''}</span>
+           </summary>
+           <div className="panel-section-body">
            <div className="perm-badges">{permBadges(d.rights,d.mobile).map(b=><span key={b}>{b}</span>)}</div>
            {!d.mobile&&d.active===1&&<div className="device-members">
              {devMembers.length>0&&<div className="perm-badges">{devMembers.map(m=>(
@@ -612,7 +638,9 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
            })}>删除记录</button>}{d.active===1&&<select disabled={busy} aria-label={d.name+'权限'} value={d.rights} onChange={e=>{
              const rights=Number(e.target.value)
              if(confirm('修改该设备权限？关闭任务权限将中止任务交接并转为待核查。'))act(()=>api('access/'+d.id,{rights,revision:d.revision}))
-           }}>{(d.mobile?mobileGrants:(nodeGrants.some(([v])=>v===d.rights)?nodeGrants:[[d.rights,'旧配置'],...nodeGrants])).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}</article>
+           }}>{(d.mobile?mobileGrants:(nodeGrants.some(([v])=>v===d.rights)?nodeGrants:[[d.rights,'旧配置'],...nodeGrants])).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>}{d.active===1&&<button onClick={()=>act(async()=>{if(confirm('撤销设备 '+d.name+'？'))await api('revoke/'+d.id,{})})}>撤销</button>}
+           </div>
+           </details>
          })}</>
        })()}
        {((tab===0&&!data.events.length)||(tab===1&&!data.tasks.length))&&<article>暂无记录</article>}

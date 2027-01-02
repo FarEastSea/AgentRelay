@@ -12,21 +12,27 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.9", "channel": "alpha", "build": "2027.01.02"}
+DEFAULT_META = {"version": "0.1.0-alpha.10", "channel": "alpha", "build": "2027.01.02"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
 _UPDATE_CACHE = {"at": 0.0, "result": None, "feed": ""}
-_DOWNLOAD_STATE = {"status": "idle", "downloaded": 0, "total": 0, "percent": 0, "path": "", "sha256": "", "channel": "", "error": ""}
+_DOWNLOAD_STATE = {"status": "idle", "downloaded": 0, "total": 0, "percent": 0, "speed_bps": 0, "path": "", "sha256": "", "channel": "", "error": ""}
+_ACTIVE_JOB = {"id": 0, "cancel": threading.Event()}
 _LOCK = threading.Lock()
 
 UPDATE_CHANNELS = (
-    {"id": "auto", "label": "自动测速（推荐）", "prefix": ""},
-    {"id": "github", "label": "GitHub 直连", "prefix": ""},
-    {"id": "ghfast", "label": "ghfast.top 加速", "prefix": "https://ghfast.top/"},
-    {"id": "ghproxy_net", "label": "ghproxy.net 加速", "prefix": "https://ghproxy.net/"},
+    {"id": "auto", "label": "自动测速（按实测网速）", "prefix": ""},
+    {"id": "github", "label": "GitHub 直连 / 系统代理", "prefix": ""},
+    {"id": "gh_proxy", "label": "gh-proxy.com 加速", "prefix": "https://gh-proxy.com/"},
+    {"id": "edgeone_ghproxy", "label": "edgeone.gh-proxy.com 加速", "prefix": "https://edgeone.gh-proxy.com/"},
     {"id": "hk_ghproxy", "label": "hk.gh-proxy.com 加速", "prefix": "https://hk.gh-proxy.com/"},
+    {"id": "ghproxy_net", "label": "ghproxy.net 加速", "prefix": "https://ghproxy.net/"},
 )
+
+
+class DownloadCancelled(Exception):
+    """Raised when the user cancels an active update download."""
 
 
 def list_update_channels():
@@ -45,45 +51,119 @@ def _apply_channel(url, channel_id):
     return url
 
 
-def _candidate_channels(url, channel="auto"):
+def _candidate_channels(url, channel="auto", custom_prefix="", cancel_event=None):
+    """Return ordered list of (id, label, target_url, trust_env).
+
+    Manual selection is STRICT (never silently falls back to GitHub direct).
+    Auto mode benchmarks actual download throughput (bytes/sec) over a 256 KiB sample.
+    """
+    custom = str(custom_prefix or "").strip()
+    if custom:
+        if not custom.endswith("/"):
+            custom += "/"
+        cp = urlsplit(custom)
+        if cp.scheme != "https" or not cp.hostname or cp.username or cp.password:
+            raise ValueError("自定义加速前缀必须为有效的 HTTPS 地址（不含凭据）")
+        target = custom + url if urlsplit(str(url or "")).hostname == "github.com" else url
+        return [("custom", f"自定义加速（{cp.hostname}）", target, False)]
+
     valid_ids = {c["id"]: c for c in UPDATE_CHANNELS}
-    if channel and channel != "auto" and channel in valid_ids:
+    if channel and channel != "auto":
+        if channel not in valid_ids:
+            raise ValueError("未知的下载渠道")
         picked = valid_ids[channel]
-        items = [(picked["id"], picked["label"], _apply_channel(url, picked["id"]))]
-        if channel != "github":
-            items.append(("github", "GitHub 直连", url))
-        return items
-    # Auto mode: probe all mirrors + direct GitHub concurrently and rank by latency.
+        target = _apply_channel(url, picked["id"])
+        te = _trust_env(url) if picked["id"] == "github" else False
+        return [(picked["id"], picked["label"], target, te)]
+
+    # Auto mode: measure real download throughput (bytes/sec), NOT 1-byte/302 latency.
     import concurrent.futures
     import httpx
     candidates = [c for c in UPDATE_CHANNELS if c["id"] != "auto"]
     parsed = urlsplit(str(url or ""))
     if parsed.hostname != "github.com":
-        return [("github", "直连", url)]
+        return [("github", "直连", url, _trust_env(url))]
 
-    def probe(ch):
+    def cancelled():
+        return cancel_event is not None and cancel_event.is_set()
+
+    def probe_throughput(ch):
+        if cancelled():
+            return None
         target = _apply_channel(url, ch["id"])
+        te = _trust_env(url) if ch["id"] == "github" else False
         t0 = time.monotonic()
+        got = 0
         try:
-            with httpx.Client(trust_env=_trust_env(target), timeout=3.0, follow_redirects=False) as client:
-                resp = client.get(target, headers={"Range": "bytes=0-0"})
-                if resp.status_code in (200, 206, 301, 302, 303, 307, 308):
-                    return (time.monotonic() - t0, ch["id"], ch["label"], target)
+            probe_timeout = httpx.Timeout(connect=4.0, read=5.0, write=4.0, pool=4.0)
+            with httpx.Client(trust_env=te, timeout=probe_timeout, follow_redirects=False) as client:
+                current = target
+                for hop in range(_MAX_REDIRECTS + 1):
+                    if cancelled():
+                        return None
+                    with client.stream("GET", current, headers={"Range": "bytes=0-262143"}) as resp:
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            if hop == _MAX_REDIRECTS:
+                                return None
+                            loc = resp.headers.get("location", "")
+                            nxt = urljoin(current, loc)
+                            if not loc or not _allowed_url(nxt):
+                                return None
+                            current = nxt
+                            continue
+                        if resp.status_code not in (200, 206):
+                            return None
+                        ctype = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                        if ctype in ("text/html", "text/plain", "application/json", "application/xml"):
+                            return None
+                        for chunk in resp.iter_bytes(32768):
+                            if cancelled():
+                                return None
+                            got += len(chunk)
+                            if got >= 262144 or time.monotonic() - t0 > 5.0:
+                                break
+                        elapsed = max(0.05, time.monotonic() - t0)
+                        # Reject tiny early EOF bodies so broken mirrors cannot outrank real streams.
+                        if got == 0 or (got < 65536 and elapsed < 2.0):
+                            return None
+                        bps = got / elapsed
+                        return (bps, ch["id"], ch["label"], target, te)
         except Exception:
-            pass
+            return None
         return None
 
     ranked = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(candidates)) as pool:
-        for res in pool.map(probe, candidates):
-            if res is not None:
-                ranked.append(res)
-    ranked.sort(key=lambda item: item[0])
-    ordered = [(cid, label, target) for _, cid, label, target in ranked]
-    seen = {cid for cid, _, _ in ordered}
+    deadline = time.monotonic() + 7.0
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(candidates))
+    try:
+        pending = {pool.submit(probe_throughput, ch) for ch in candidates}
+        while pending and not cancelled():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = concurrent.futures.wait(
+                pending,
+                timeout=min(0.2, remaining),
+                return_when=concurrent.futures.FIRST_COMPLETED,
+            )
+            for fut in done:
+                try:
+                    res = fut.result()
+                except Exception:
+                    res = None
+                if res is not None:
+                    ranked.append(res)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if cancelled():
+        raise DownloadCancelled()
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    ordered = [(cid, label, target, te) for _, cid, label, target, te in ranked]
+    seen = {cid for cid, _, _, _ in ordered}
     for ch in candidates:
         if ch["id"] not in seen:
-            ordered.append((ch["id"], ch["label"], _apply_channel(url, ch["id"])))
+            te = _trust_env(url) if ch["id"] == "github" else False
+            ordered.append((ch["id"], ch["label"], _apply_channel(url, ch["id"]), te))
     return ordered
 
 
@@ -295,62 +375,109 @@ def download_progress():
         return dict(_DOWNLOAD_STATE)
 
 
-def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0, channel="auto"):
+def cancel_update_download():
+    with _LOCK:
+        cancel_ev = _ACTIVE_JOB["cancel"]
+        cancel_ev.set()
+        if _DOWNLOAD_STATE["status"] == "downloading":
+            _DOWNLOAD_STATE.update(status="cancelled", speed_bps=0, error="已取消下载")
+        return dict(_DOWNLOAD_STATE)
+
+
+def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0, channel="auto", custom_prefix=""):
     if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
         raise ValueError("下载地址或 SHA-256 校验摘要无效")
     with _LOCK:
         if _DOWNLOAD_STATE["status"] == "downloading":
             return dict(_DOWNLOAD_STATE)
+        job_id = _ACTIVE_JOB["id"] + 1
+        job_cancel = threading.Event()
+        _ACTIVE_JOB["id"] = job_id
+        _ACTIVE_JOB["cancel"] = job_cancel
         _DOWNLOAD_STATE.update(
             status="downloading",
             downloaded=0,
             total=max(0, int(expected_size or 0)),
             percent=0,
+            speed_bps=0,
             path="",
             sha256=expected_sha256.lower(),
-            channel="正在测速…" if channel == "auto" else channel,
+            channel="正在实测下载网速…" if (channel == "auto" and not custom_prefix) else channel,
             error="",
         )
 
-    def _on_progress(downloaded, total):
+    def _update_if_active(**fields):
         with _LOCK:
-            use_total = total if total > 0 else _DOWNLOAD_STATE["total"]
-            pct = min(99, int(downloaded * 100 / use_total)) if use_total > 0 else 0
-            _DOWNLOAD_STATE.update(downloaded=downloaded, total=use_total, percent=pct)
+            if _ACTIVE_JOB["id"] != job_id:
+                return False
+            _DOWNLOAD_STATE.update(**fields)
+            return True
 
     def _run():
         last_err = ""
         try:
-            for _cid, label, target_url in _candidate_channels(url, channel):
-                with _LOCK:
-                    _DOWNLOAD_STATE.update(channel=label, downloaded=0, percent=0, error="")
-                try:
-                    res = download_verified_update(target_url, expected_sha256, dest_dir, on_progress=_on_progress)
+            candidates = _candidate_channels(
+                url, channel, custom_prefix=custom_prefix, cancel_event=job_cancel
+            )
+            for _cid, label, target_url, use_proxy in candidates:
+                if job_cancel.is_set():
+                    _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")
+                    return
+                t_start = time.monotonic()
+
+                def _on_progress(downloaded, total):
+                    elapsed = max(0.05, time.monotonic() - t_start)
                     with _LOCK:
+                        if _ACTIVE_JOB["id"] != job_id or job_cancel.is_set():
+                            return
+                        use_total = total if total > 0 else _DOWNLOAD_STATE["total"]
+                        pct = min(99, int(downloaded * 100 / use_total)) if use_total > 0 else 0
                         _DOWNLOAD_STATE.update(
-                            status="done",
-                            downloaded=res["size"],
-                            total=res["size"],
-                            percent=100,
-                            path=res["path"],
-                            sha256=res["sha256"],
-                            channel=label,
-                            error="",
+                            downloaded=downloaded,
+                            total=use_total,
+                            percent=pct,
+                            speed_bps=int(downloaded / elapsed),
                         )
+
+                if not _update_if_active(channel=label, downloaded=0, percent=0, speed_bps=0, error=""):
+                    return
+                try:
+                    res = download_verified_update(
+                        target_url,
+                        expected_sha256,
+                        dest_dir,
+                        on_progress=_on_progress,
+                        cancel_event=job_cancel,
+                        trust_env_override=use_proxy,
+                    )
+                    _update_if_active(
+                        status="done",
+                        downloaded=res["size"],
+                        total=res["size"],
+                        percent=100,
+                        speed_bps=0,
+                        path=res["path"],
+                        sha256=res["sha256"],
+                        channel=label,
+                        error="",
+                    )
+                    return
+                except DownloadCancelled:
+                    _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")
                     return
                 except Exception as exc:
                     last_err = f"{label}: {exc}"
-            with _LOCK:
-                _DOWNLOAD_STATE.update(status="error", error=last_err or "所有下载渠道均失败")
+            _update_if_active(status="error", speed_bps=0, error=last_err or "所选下载渠道失败")
+        except DownloadCancelled:
+            _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")
         except Exception as exc:
-            with _LOCK:
-                _DOWNLOAD_STATE.update(status="error", error=str(exc))
+            _update_if_active(status="error", speed_bps=0, error=str(exc))
 
     threading.Thread(target=_run, daemon=True).start()
     return download_progress()
 
 
-def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None):
+def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None, cancel_event=None, trust_env_override=None):
     if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
         raise ValueError("下载地址或 SHA-256 校验摘要无效")
     expected = expected_sha256.lower()
@@ -365,13 +492,17 @@ def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None
     import httpx
     hasher = hashlib.sha256()
     total = 0
+    use_proxy = _trust_env(url) if trust_env_override is None else bool(trust_env_override)
     fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=".update-", suffix=".part")
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as out:
-            with httpx.Client(trust_env=_trust_env(url), timeout=60, follow_redirects=False) as client:
+            dl_timeout = httpx.Timeout(connect=10.0, read=20.0, write=10.0, pool=10.0)
+            with httpx.Client(trust_env=use_proxy, timeout=dl_timeout, follow_redirects=False) as client:
                 current_url = url
                 for hop in range(_MAX_REDIRECTS + 1):
+                    if cancel_event and cancel_event.is_set():
+                        raise DownloadCancelled()
                     with client.stream("GET", current_url) as resp:
                         if resp.status_code in (301, 302, 303, 307, 308):
                             if hop == _MAX_REDIRECTS:
@@ -386,6 +517,8 @@ def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None
                         content_len = resp.headers.get("content-length", "")
                         expected_len = int(content_len) if content_len.isdecimal() else 0
                         for chunk in resp.iter_bytes(65536):
+                            if cancel_event and cancel_event.is_set():
+                                raise DownloadCancelled()
                             total += len(chunk)
                             if total > _MAX_DOWNLOAD_BYTES:
                                 raise ValueError("更新包超过 300 MiB 限制")
@@ -398,9 +531,7 @@ def download_verified_update(url, expected_sha256, dest_dir, *, on_progress=None
         if actual != expected:
             raise ValueError("更新包 SHA-256 校验不通过，已丢弃")
         final_path = folder / f"AgentRelaySetup-update-{expected[:12]}.exe"
-        if final_path.exists():
-            final_path.unlink()
-        tmp_path.rename(final_path)
+        os.replace(tmp_path, final_path)
         return {"path": str(final_path), "sha256": actual, "size": total}
     finally:
         tmp_path.unlink(missing_ok=True)

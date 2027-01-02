@@ -33,7 +33,12 @@ class Dispatch:
             if values and values!=[b"default"]:
                 target=self.hub.children.get(values[0]) if len(values)==1 else None
                 if not target:
-                    return await JSONResponse({},404)(scope,receive,send)
+                    headers={}
+                    if self.hub.local:
+                        origins=[v.decode("latin1") for k,v in scope["headers"] if k==b"origin"]
+                        if origins and origins[0] in ("tauri://localhost","http://tauri.localhost","https://tauri.localhost"):
+                            headers={"Access-Control-Allow-Origin":origins[0],"Vary":"Origin"}
+                    return await JSONResponse({"detail":"未找到对应世界"},404,headers=headers)(scope,receive,send)
                 return await target[0](scope,receive,send)
         return await self.app(scope,receive,send)
 

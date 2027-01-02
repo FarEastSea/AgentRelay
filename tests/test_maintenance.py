@@ -265,8 +265,39 @@ class TestMaintenance(unittest.TestCase):
     def test_update_channels_prefix(self):
         raw = "https://github.com/FarEastSea/AgentRelay/releases/download/v0.1.0-alpha.4/setup.exe"
         self.assertEqual(app_maintenance._apply_channel(raw, "github"), raw)
-        self.assertTrue(app_maintenance._apply_channel(raw, "ghfast").startswith("https://ghfast.top/https://github.com/"))
+        self.assertTrue(app_maintenance._apply_channel(raw, "gh_proxy").startswith("https://gh-proxy.com/https://github.com/"))
         self.assertTrue(any(c["id"] == "auto" for c in app_maintenance.list_update_channels()))
+        # Manual channel selection must be STRICT (never silently fall back to GitHub direct).
+        manual = app_maintenance._candidate_channels(raw, "gh_proxy")
+        self.assertEqual(len(manual), 1)
+        self.assertEqual(manual[0][0], "gh_proxy")
+        # Custom HTTPS prefix overrides channel strictly.
+        custom = app_maintenance._candidate_channels(raw, "auto", custom_prefix="https://mirror.example.com")
+        self.assertEqual(len(custom), 1)
+        self.assertEqual(custom[0][2], "https://mirror.example.com/" + raw)
+        with self.assertRaises(ValueError):
+            app_maintenance._candidate_channels(raw, "auto", custom_prefix="http://insecure.example.com")
+        with self.assertRaises(ValueError):
+            app_maintenance._candidate_channels(raw, "auto", custom_prefix="http://127.0.0.1:8080")
+        with self.assertRaises(ValueError):
+            app_maintenance._candidate_channels(raw, "auto", custom_prefix="https://user:pass@mirror.example.com")
+        with self.assertRaises(ValueError):
+            app_maintenance._candidate_channels(raw, "unknown_channel")
+
+    def test_cancel_update_download_event(self):
+        import threading
+        evt = threading.Event()
+        evt.set()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(app_maintenance.DownloadCancelled):
+                app_maintenance.download_verified_update(
+                    "https://github.com/example/setup.exe", "a" * 64, tmp, cancel_event=evt
+                )
+            with self.assertRaises(app_maintenance.DownloadCancelled):
+                app_maintenance._candidate_channels(
+                    "https://github.com/example/setup.exe", "auto", cancel_event=evt
+                )
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_cleanup_update_installers_on_startup(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -157,14 +157,16 @@ export function SystemModal({
   const [storage, setStorage] = useState<StorageReport | null>(null)
   const [busy, setBusy] = useState(false)
   const [busyKind, setBusyKind] = useState<'' | 'check' | 'download' | 'cleanup'>('')
-  const [dlState, setDlState] = useState<{ status: string; downloaded: number; total: number; percent: number; path?: string; channel?: string; error?: string } | null>(null)
+  const [dlState, setDlState] = useState<{ status: string; downloaded: number; total: number; percent: number; speed_bps?: number; path?: string; channel?: string; error?: string } | null>(null)
   const [channel, setChannel] = useState('auto')
+  const [customPrefix, setCustomPrefix] = useState('')
   const [channels, setChannels] = useState<Array<{ id: string; label: string }>>([
-    { id: 'auto', label: '自动测速（推荐）' },
-    { id: 'github', label: 'GitHub 直连' },
-    { id: 'ghfast', label: 'ghfast.top 加速' },
-    { id: 'ghproxy_net', label: 'ghproxy.net 加速' },
+    { id: 'auto', label: '自动测速（按实测网速）' },
+    { id: 'github', label: 'GitHub 直连 / 系统代理' },
+    { id: 'gh_proxy', label: 'gh-proxy.com 加速' },
+    { id: 'edgeone_ghproxy', label: 'edgeone.gh-proxy.com 加速' },
     { id: 'hk_ghproxy', label: 'hk.gh-proxy.com 加速' },
+    { id: 'ghproxy_net', label: 'ghproxy.net 加速' },
   ])
   const [msg, setMsg] = useState('')
   const [downloadedPath, setDownloadedPath] = useState('')
@@ -208,6 +210,10 @@ export function SystemModal({
               ? `已校验并下载到：${p.path}。点击「立即安装并重启」即可完成升级。`
               : `已校验并下载到：${p.path}。请退出当前应用后运行安装器完成升级。`
           )
+        } else if (p.status === 'cancelled') {
+          setBusy(false)
+          setBusyKind('')
+          setMsg('已取消下载，未保留临时文件。')
         } else if (p.status === 'error') {
           setBusy(false)
           setBusyKind('')
@@ -242,6 +248,7 @@ export function SystemModal({
     if (!updateInfo?.download_url || !updateInfo.sha256) return
     setBusy(true)
     setBusyKind('download')
+    setDownloadedPath('')
     setMsg('')
     try {
       const res = await api('update/download', {
@@ -250,6 +257,7 @@ export function SystemModal({
         size: updateInfo.size || 0,
         background: true,
         channel,
+        custom_prefix: customPrefix.trim(),
       })
       if (res?.status === 'downloading') {
         setDlState(res)
@@ -263,6 +271,18 @@ export function SystemModal({
       setMsg(`下载失败：${String(e)}`)
       setBusy(false)
       setBusyKind('')
+    }
+  }
+
+  const runCancelDownload = async () => {
+    try {
+      const p = await api('update/cancel', {})
+      setDlState(p)
+      setBusy(false)
+      setBusyKind('')
+      setMsg('已取消下载，未保留临时文件。')
+    } catch (e) {
+      setMsg(`取消失败：${String(e)}`)
     }
   }
 
@@ -346,24 +366,36 @@ export function SystemModal({
                 </div>
                 {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
                   <div className="field-group">
-                    <label>下载加速渠道（仍强制校验官方 SHA-256）</label>
+                    <label>下载加速渠道（手动指定不回退，仍强制校验官方 SHA-256）</label>
                     <select value={channel} disabled={busy} onChange={(e) => setChannel(e.target.value)}>
                       {channels.map((ch) => (
                         <option key={ch.id} value={ch.id}>{ch.label}</option>
                       ))}
                     </select>
+                    <input
+                      style={{ marginTop: 6 }}
+                      value={customPrefix}
+                      disabled={busy}
+                      onChange={(e) => setCustomPrefix(e.target.value)}
+                      placeholder="可选：自定义 HTTPS 加速前缀（留空使用所选渠道）"
+                    />
                   </div>
                 )}
                 <div className="modal-actions">
                   <button type="button" className="primary-btn" disabled={busy} onClick={runCheck}>
                     <Icon.Refresh /> {busyKind === 'check' ? '检查中…' : '检查更新'}
                   </button>
-                  {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && (
+                  {updateInfo?.available && updateInfo.mode === 'desktop' && updateInfo.download_url && dlState?.status !== 'downloading' && (
                     <button type="button" className="primary-btn" disabled={busy} onClick={runDownload}>
-                      <Icon.Download /> {busyKind === 'download' ? '下载中…' : '下载并校验安装器'}
+                      <Icon.Download /> 下载并校验安装器
                     </button>
                   )}
-                  {isTauri && downloadedPath && (
+                  {dlState?.status === 'downloading' && (
+                    <button type="button" onClick={runCancelDownload}>
+                      取消下载
+                    </button>
+                  )}
+                  {isTauri && downloadedPath && dlState?.status !== 'downloading' && (
                     <button type="button" className="primary-btn" disabled={busy} onClick={runInstallAndQuit}>
                       立即安装并重启
                     </button>
@@ -377,6 +409,7 @@ export function SystemModal({
                     <small className="progress-meta">
                       {dlState.channel ? `渠道：${dlState.channel} · ` : ''}正在下载 {dlState.percent}% · {formatBytes(dlState.downloaded)}
                       {dlState.total > 0 ? ` / ${formatBytes(dlState.total)}` : ''}
+                      {dlState.speed_bps ? ` · ${formatBytes(dlState.speed_bps)}/s` : ''}
                     </small>
                   </div>
                 )}

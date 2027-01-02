@@ -8,6 +8,24 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.10] - 2027-01-02
+
+### Added
+- 应用内更新新增「取消下载」按钮（`POST /api/update/cancel`），基于独立任务令牌避免取消后立即重下产生竞态，取消即清理临时 `.part` 文件。
+- 应用内更新新增可选自定义 HTTPS 加速前缀输入框（不含凭据）及实时下载速率（`KB/s` / `MB/s`）展示。
+- 站点线路新增备用地址移除入口（保留至少一条），并在移除当前首选地址时自动切回 `auto`。
+
+### Changed
+- 更新加速渠道移除失效的 `ghfast.top`，切换为实测可用的 `gh-proxy.com` / `edgeone.gh-proxy.com` / `hk.gh-proxy.com` / `ghproxy.net`。
+- 手动指定的下载加速渠道改为严格模式（失败即明确报错，不再静默回退 GitHub 直连）；自动测速改为基于 `256 KiB` 真实流式吞吐量排序（过滤 HTML/纯文本错误页与极小截断响应）。
+- 右侧「节点」面板全面精简为可折叠卡片：线路与世界默认收起、本机客户端自动折叠生成配对码、空间维护改为单行入口、已撤销设备默认折叠。
+
+### Fixed
+- 修复 Windows 下 `write_private` 覆盖已有 `remote-node.json` 时抛出 `FileExistsError` 导致添加备用线路、切换首选线路及增删远端 Agent 全报 `TypeError: Failed to fetch` 的根因（新增 `replace=True` 使用 `os.replace` 原子替换，并保持默认独占创建语义）。
+- 修复 `office.py` 与 `world_hub.py` 中 `404`/`413`/未捕获 `500` 响应缺少 Tauri CORS 响应头导致前端只看到 `TypeError: Failed to fetch` 的问题。
+- 修复 `_probe_best_url` 跨直连/代理尝试未重置计时器的偏差，并规范化协调中心源地址大小写以防止重复添加。
+- 更新包落盘改为原子 `os.replace`。
+
 ## [0.1.0-alpha.9] - 2027-01-02
 
 ### Fixed

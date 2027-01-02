@@ -146,3 +146,42 @@ class BoardTests(TestCase):
         self.assertEqual(json.loads(target.read_text("utf8")),{"v":1})
         office.write_private(target,{"v":2},replace=True)
         self.assertEqual(json.loads(target.read_text("utf8")),{"v":2})
+
+    def test_attachments_and_interactive_question_flow(self):
+        import base64
+        # 1. Tiny valid 1x1 PNG image + UTF-8 text file attachment
+        png = base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR").decode("ascii")
+        # Cancel the fixture task so claim(self.a) picks up our attachment task.
+        self.board.resolve(self.wid, "cancel", 0)
+        wid = self.board.submit(
+            "att-key-01",
+            "帮我看看截图",
+            [self.people[0]],
+            attachments=[
+                {"kind": "image", "name": "shot.png", "mime": "image/png", "data": f"data:image/png;base64,{png}"},
+                {"kind": "file", "name": "notes.txt", "mime": "text/plain", "data": "hello agent"},
+            ],
+        )
+        job = self.board.claim(self.a)
+        self.assertEqual(len(job["attachments"]), 2)
+        self.assertEqual(job["attachments"][0]["kind"], "image")
+        self.assertEqual(job["attachments"][1]["text"], "hello agent")
+        aid = job["attachments"][0]["id"]
+        mime, name, raw = self.board.get_attachment(aid)
+        self.assertEqual((mime, name), ("image/png", "shot.png"))
+        self.assertTrue(raw.startswith(b"\x89PNG"))
+
+        # 2. Agent responds with structured ask_user JSON -> awaiting_input
+        q_json = '```json\n{"ask_user":{"question":"需要保留旧配置吗？","options":["保留","清空"],"multi":false}}\n```'
+        self.board.finish(self.a, wid, job["lease"], q_json)
+        snap = self.board.snapshot()
+        task = next(t for t in snap["tasks"] if t["id"] == wid)
+        self.assertEqual(task["state"], "awaiting_input")
+        self.assertEqual(task["question"]["question"], "需要保留旧配置吗？")
+        self.assertEqual(task["question"]["options"], ["保留", "清空"])
+
+        # 3. User answers -> task returns to open with answer in history
+        self.board.answer_question(wid, task["version"], "保留")
+        job2 = self.board.claim(self.a)
+        self.assertEqual(job2["id"], wid)
+        self.assertIn("用户答复：保留", job2["history"])

@@ -80,6 +80,11 @@ export const Icon = {
   Trash: () => <Svg d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" />,
   Download: () => <Svg d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16" />,
   Spark: () => <Svg d="m12 3 2 5.5L20 10l-4.5 3.5L17 20l-5-3-5 3 1.5-6.5L4 10l6-1.5L12 3Z" />,
+  Chat: () => <Svg size={14} d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />,
+  Folder: () => <Svg size={14} d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
+  Doc: () => <Svg size={14} d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8M8 17h6" />,
+  Clip: () => <Svg size={14} d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />,
+  Image: () => <Svg size={14} d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm4 6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm12 8-5-5-4 4-2-2-5 5" />,
 }
 
 export function ThemeToggle({ mode, onCycle }: { mode: ThemeMode; onCycle: () => void }) {

@@ -1,4 +1,5 @@
 import {People} from './people'
+import {Icon} from './ui'
 import React,{useState} from 'react'
 
 type Repo={prepare?:string[],checks?:string[],restore?:string[],locks?:Record<string,unknown>,root:string,read:string[],write:string[],entry:string,build?:string,mode?:string,python_deps?:boolean,node_deps?:boolean}
@@ -91,85 +92,73 @@ export function WorkshopPanel({api,s,send,busy,manual,archive,download}:{api:(pa
    }catch{inform('未确认发送。请检查活动状态后重试。')}
    finally{posting(false)}
  }
- const [files,setFiles]=useState<Record<string,string>>({})
- const [fileIssue,notify]=useState('')
- const [direct,link]=useState(false)
- const [root,setRoot]=useState(''),[read,setRead]=useState(''),[write,setWrite]=useState(''),[entry,setEntry]=useState('')
- const scopes=(t:string)=>t.split(/[\n,，]+/).map(x=>x.trim().replaceAll('\\','/')).filter(Boolean)
- const [build,setBuild]=useState(''),[testMode,setTestMode]=useState('script')
- const [pyDeps,usePy]=useState(false),[nodeDeps,useNode]=useState(false)
+ const [root,setRoot]=useState('')
  const [counts,setCounts]=useState<Record<string,number>>({codex:1,antigravity:1,workbuddy:1,muse:1,doubao:1})
  const roster=allowed.flatMap(c=>Array.from({length:counts[c]},(_,n)=>n?c+'-'+(n+1):c))
- const [prepare,setPrepare]=useState(''),[checks,setChecks]=useState(''),[online,setOnline]=useState<string[]>([])
- const repo:Repo={prepare:scopes(prepare),checks:scopes(checks),restore:online,build:build.trim().replaceAll('\\','/'),mode:testMode,python_deps:pyDeps,node_deps:nodeDeps,root:root.trim(),read:scopes(read),write:scopes(write),entry:entry.trim().replaceAll('\\','/')}
- const living=ready?mode!=='story':active?.stage==='living'
- async function pick(list:File[]){
-   setFiles({});notify('读取中')
-   try{
-     const result:Record<string,string>={}
-     let size=0
-     for(const file of list){
-       const name=file.webkitRelativePath?.split('/').slice(1).join('/')||file.name
-       size+=file.size+name.length
-       if(size>16*1024*1024||Object.hasOwn(result,name)||!/^([\w-]+\/)*\w[\w.-]*\.(py|js|ts|tsx|jsx|html|css|json|md|txt|csv|rs|go|sql|toml|java|c|cpp|h|svg|vue|yaml|yml)$/.test(name))throw Error()
-       result[name]=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
-     }
-     if(new TextEncoder().encode(JSON.stringify(result)).length>19*1024*1024)throw Error()
-     setFiles(result);notify('')
-   }catch{notify('请选用不重名的 UTF-8 源文件，英文路径，合计不超过 16 MiB。清空选择可从零开始。')}
- }
+ const hasDir=Boolean(root.trim())
+ const repo:Repo={root:root.trim(),read:['.'],write:['.'],entry:'',build:'',mode:'script',python_deps:false,node_deps:false,prepare:[],checks:[],restore:[]}
+ const living=ready?mode==='living':active?.stage==='living'
  function command(action:string){
    if((action==='start'||action==='resume')&&!confirm(
       (s.status==='inspect'?'请确认已核查上次执行，重试可能重复计费。\n':'')+
-      (living?'允许所选官方 CLI 共享项目文件及讨论并提交新版本。确认文件可交给这些服务，且无密钥及隐私。':'允许本机官方 CLI 自选主题并在工作室内分享提议、文稿与反馈。')+
-      ((action==='start'?mode==='social'&&broadcast:active?.community?.public)?'此交流圈将公开成员发言，读取新的 @交流圈 白板留言并交给官方客户端。所有白板阅读者可见。':'')+
-      describe(action==='start'?(living&&direct?repo:undefined):active?.repo)+
-      ((action==='start'?continuous&&mode==='social':active?.community?.continuous)?'已选择连续讨论，可能很快用完预算。':'')+(action!=='start'&&active?.grants?'继续使用本项目已授权的服务，可能包含付费 API。':'')+'本次最多还可调用 '+(action==='start'||s.status==='exhausted'?budget:s.left)+' 次，使用账号额度。关闭页面不停止，重启服务可能继续。'))return
-   send({action,hold:living&&hold,continuous:mode==="social"&&continuous,clients:roster,rounds,budget,interval,days,mode:living?"living":"story",social:action==="start"&&mode==="social",broadcast:action==="start"&&mode==="social"&&broadcast,...(living&&action==='start'?(direct?{repo}:{files}):{})})
+      (living?'允许所选客户端沿用各自原有授权进行协作与提交。':'允许所选客户端在工作室内自由交流与创作。')+
+      ((action==='start'?mode==='social'&&broadcast:active?.community?.public)?'此交流圈将公开成员发言并响应新的 @交流圈 留言。':'')+
+      (action==='start'&&living&&hasDir?'\n项目目录 '+root.trim():'')+
+      ((action==='start'?continuous&&mode==='social':active?.community?.continuous)?'已选择连续讨论，可能很快用完预算。':'')+
+      '本次最多还可调用 '+(action==='start'||s.status==='exhausted'?budget:s.left)+' 次，使用账号额度。'))return
+   send({
+     action,
+     hold:living&&hold,
+     continuous:mode==='social'&&continuous,
+     clients:roster,
+     rounds,
+     budget,
+     interval,
+     days,
+     mode:living?'living':'story',
+     social:action==='start'&&mode==='social',
+     broadcast:action==='start'&&mode==='social'&&broadcast,
+     ...(living&&action==='start'&&hasDir?{repo}:{}),
+   })
  }
  const pickBudget=<label>调用上限<select value={budget} onChange={e=>setBudget(+e.target.value)}>{[4,6,8,12,16,24].map(n=><option key={n} value={n}>{n} 次</option>)}</select></label>
  return <div className="workshop">
  <People api={api} roster={roster}/>
  <div className="mission">
  <div className="between"><strong>自主共创</strong><small>{socialLabels[s.status]}</small></div>
- {ready?<><div className="roster">{['social','living','story'].map((id,i)=><button key={id} aria-pressed={mode===id} className={mode===id?'primary':''} onClick={()=>{setMode(id);publish(false)}}>{['自由交流','长期项目','作品互审'][i]}</button>)}</div>
- {mode==='social'&&<p>成员可以聊天、偶遇、留下便笺，也可以自己组队。结项后回到日常。圈内留言仅分享给本组，普通白板不会自动转发。</p>}
- {mode==='social'&&<label><input type="checkbox" checked={broadcast} onChange={e=>{publish(e.target.checked);link(false);setFiles({});notify('')}}/>向本世界白板公开成员发言，接收新的 @交流圈 留言</label>}
- {mode==='social'&&broadcast?<small>手机或节点可用「@交流圈 」参与。公开圈从空白开始，不接入已有文件。</small>:living?<><div className="roster"><label><input type="radio" checked={!direct} onChange={()=>link(false)}/>项目副本</label><label><input type="radio" checked={direct} onChange={()=>link(true)}/>接入本地仓库</label></div>
- {direct?<div className="scope">
- <label>仓库绝对路径<input value={root} onChange={e=>setRoot(e.target.value)} placeholder="D:\workspace\myapp"/></label>
- <label>可读取并分享的范围<input value={read} onChange={e=>setRead(e.target.value)} placeholder="src, tests, check.py"/></label>
- <label>可直接写入的范围<input value={write} onChange={e=>setWrite(e.target.value)} placeholder="src 或指定文件，留空只读"/></label>
- <label>前序构建 · 按顺序运行<input value={prepare} onChange={e=>setPrepare(e.target.value)} placeholder="prepare.py, bundle.cjs"/></label>
- {build.trim()==='CMakeLists.txt'&&<small>仅用于可信工程。允许隔离构建进程运行 CMake 脚本、NMake、CTest 与安装规则。最多 12 个进程、180 秒，产物写入临时 dist。</small>}
- <label>构建脚本 · 可选<input value={build} onChange={e=>setBuild(e.target.value)} placeholder="build.py / build.cjs / math.native.json / CMakeLists.txt"/></label>
- <label>验收方式<select value={testMode} onChange={e=>setTestMode(e.target.value)}>
- <option value="script">直接运行 Python / Node.js</option><option value="node-test">Node.js Test</option><option value="unittest">Python unittest</option><option value="pytest">Python pytest</option></select></label>
- <label>测试或程序入口 · 可选<input value={entry} onChange={e=>setEntry(e.target.value)} placeholder="check.py"/></label>
- <label>追加验收 · 可选<input value={checks} onChange={e=>setChecks(e.target.value)} placeholder="audit.mjs"/></label>
- <details><summary>锁文件恢复 · {online.length} 项</summary>
- {['python','node'].map(k=><label key={k}><input type="checkbox" checked={online.includes(k)} disabled={k==='python'?pyDeps:nodeDeps} onChange={e=>setOnline(e.target.checked?online.concat(k):online.filter(n=>n!==k))}/>{k==='python'?'PyPI · requirements.lock':'npm · package-lock.json'}</label>)}
- <small>明确授权协调中心读取项目根目录锁文件，向官方源请求包名与版本，按摘要验证并临时展开。无需全局安装。不会运行安装脚本。</small></details>
- <details><summary>离线依赖 · {Number(pyDeps)+Number(nodeDeps)} 项</summary>
- <label><input type="checkbox" checked={pyDeps} disabled={online.includes('python')} onChange={e=>usePy(e.target.checked)}/>Python · .venv/Lib/site-packages</label>
- <label><input type="checkbox" checked={nodeDeps} disabled={online.includes('node')} onChange={e=>useNode(e.target.checked)}/>Node.js · node_modules</label>
- <small>只复制所选项目中已有的依赖供隔离执行。依赖代码和数据可能出现在测试输出中。</small></details>
- <small>范围填相对路径，逗号分隔。点号表示整个仓库。只选择可交给参与方的源码，排除凭据。写入会直接改变本机文件。指定入口后，首次行动前和修改后自动执行，也可由成员发起。构建脚本写入 dist，测试通过后可下载。日志对成员可见。</small>
- </div>:<><p>从零开始，或导入源码副本。成员可自由讨论、组队并持续提交新版本。原文件保持不变。</p>
- <label>可选 · 仅选择可共享的源文件<input type="file" multiple disabled={fileIssue==='读取中'} onChange={e=>pick(Array.from(e.target.files||[]))}/></label>
- <small>{fileIssue||Object.keys(files).join(' · ')||'空白项目 · 可导入 UTF-8 文件，合计 16 MiB'}</small></>}</>:<p>不用派活。成员自己选题、邀请伙伴、组队创作并互审。仅分享共创内容，不读取普通留言和项目文件。</p>}
- <div className="roster">{Object.entries(clients).map(([id,name])=><label key={id}><input type="checkbox" checked={allowed.includes(id)}
- onChange={()=>setAllowed(allowed.includes(id)?allowed.filter(a=>a!==id):allowed.concat(id))}/>{name}</label>)}</div>
- <div className="limits">{allowed.map(id=><label key={id}>{clients[id]}<select aria-label={clients[id]+' 成员数'} value={counts[id]} onChange={e=>setCounts({...counts,[id]:Number(e.target.value)})}>{Array.from({length:10},(_,i)=><option key={i} value={i+1}>{i+1} 人</option>)}</select></label>)}</div>
- {living&&<details className="sub-section"><summary><span>高级选项</span><small className="sec-meta">{hold||continuous?'已自定义':'默认'}</small></summary><div className="sub-section-body"><label><input type="checkbox" checked={hold} onChange={e=>pauseFirst(e.target.checked)}/>创建后先暂停，手动调整额外模型授权</label>
- {mode==='social'&&<label><input type="checkbox" checked={continuous} onChange={e=>keep(e.target.checked)}/>连续讨论，直到全组休息或预算耗尽</label>}</div></details>}
- <small>{roster.length} / 10 名成员 · 同客户端独立上下文，共用账号和额度，按顺序调用。</small>
- <div className="limits">{!living&&<label>轮数<select value={rounds} onChange={e=>setRounds(+e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>}
- {pickBudget}<label>授权期<select value={days} onChange={e=>setDays(+e.target.value)}>{[1,3,7].map(n=><option key={n} value={n}>{n} 天</option>)}</select></label>
- {(living||rounds>1)&&<label>轮间休息<select value={interval} onChange={e=>setInterval(+e.target.value)}>{[30,60,120,240,720,1440].map(n=><option value={n} key={n}>{n<60?'30 分':n/60+' 小时'}</option>)}</select></label>}</div>
- <small>{mode==='social'?'收到邀请可追加一轮交流，连续休息会延长间隔。':living?'成员各行动一次后休息，到期可续接原项目。':'每轮通常需 4–8 次。'}预算不逐日重置。只选择已登录的 CLI。</small>
- {!living&&(rounds*4>budget||(rounds-1)*interval>=days*1440)&&<p>预算或时间可能不足以完成全部轮次。</p>}
- <button className="primary" disabled={manual||busy||roster.length<2||roster.length>10||living&&(direct?(!repo.root||!repo.read.length||(!repo.build&&!!prepare)||(!repo.entry&&!!(online.length||checks||repo.build||nodeDeps||pyDeps||testMode!=='script'))):!!fileIssue)} onClick={()=>command('start')}>{manual?'请先暂停手动领取':roster.length>10?'最多十名成员':roster.length<2?'至少选择两名成员':'开启自主共创'}</button></>:<>
+ {ready?<>
+ <div className="mode-chips" role="tablist" aria-label="共创模式">
+   {([['social',<Icon.Chat/>,'自由交流'],['living',<Icon.Folder/>,'长期项目'],['story',<Icon.Doc/>,'作品互审']] as const).map(([id,icon,label])=>(
+     <button key={id} type="button" role="tab" aria-selected={mode===id} className={mode===id?'on':''} onClick={()=>{setMode(id);publish(false)}}>{icon}<span>{label}</span></button>
+   ))}
+ </div>
+ {mode==='social'&&<label className="compact-toggle"><input type="checkbox" checked={broadcast} onChange={e=>publish(e.target.checked)}/>公开至白板（响应 @交流圈）</label>}
+ {mode==='living'&&<label className="compact-dir"><span>项目目录（可选，留空从空白开始；读写权限沿用各客户端原有授权）</span><input value={root} onChange={e=>setRoot(e.target.value)} placeholder="例如 D:\workspace\myapp"/></label>}
+ <div className="agent-chip-grid">
+   {Object.entries(clients).map(([id,name])=>{
+     const activeOn=allowed.includes(id)
+     const cnt=counts[id]||1
+     return <div key={id} className={'agent-chip'+(activeOn?' on':'')}>
+       <button type="button" className="agent-chip-main" onClick={()=>setAllowed(activeOn?allowed.filter(a=>a!==id):allowed.concat(id))}>
+         <span className={'chip-dot'+(activeOn?' on':'')}/>{name}
+       </button>
+       {activeOn&&<span className="chip-step">
+         <button type="button" aria-label={name+'减一人'} onClick={()=>setCounts({...counts,[id]:Math.max(1,cnt-1)})}>−</button>
+         <b>{cnt}</b>
+         <button type="button" aria-label={name+'加一人'} onClick={()=>setCounts({...counts,[id]:Math.min(10,cnt+1)})}>+</button>
+       </span>}
+     </div>
+   })}
+ </div>
+ <div className="limits">{mode==='story'&&<label>轮数<select value={rounds} onChange={e=>setRounds(+e.target.value)}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>}
+ {pickBudget}<label>期限<select value={days} onChange={e=>setDays(+e.target.value)}>{[1,3,7].map(n=><option key={n} value={n}>{n} 天</option>)}</select></label>
+ {(mode!=='story'||rounds>1)&&<label>间隔<select value={interval} onChange={e=>setInterval(+e.target.value)}>{[30,60,120,240,720,1440].map(n=><option value={n} key={n}>{n<60?'30 分':n/60+' 小时'}</option>)}</select></label>}</div>
+ {(mode==='living'||mode==='social')&&<details className="sub-section"><summary><span>高级选项</span><small className="sec-meta">{hold||continuous?'已自定义':'默认'}</small></summary><div className="sub-section-body">
+   {mode==='living'&&<label><input type="checkbox" checked={hold} onChange={e=>pauseFirst(e.target.checked)}/>创建后先暂停调整额外模型授权</label>}
+   {mode==='social'&&<label><input type="checkbox" checked={continuous} onChange={e=>keep(e.target.checked)}/>连续讨论至全组休息或预算耗尽</label>}
+ </div></details>}
+ {mode==='story'&&(rounds*4>budget||(rounds-1)*interval>=days*1440)&&<p className="warn-line">预算或时间可能不足</p>}
+ <button className="primary" disabled={manual||busy||roster.length<2||roster.length>10} onClick={()=>command('start')}>{manual?'请先暂停手动领取':roster.length>10?'最多 10 名成员':roster.length<2?'至少选择 2 名成员':`开启（${roster.length} 人）`}</button></>:<>
  <p>{s.clients?.map(member).join(' · ')}</p>
  <small>{active?.community?(active.community.phase==='social'?'自由交流':'小组协作'):living?'长期项目':'第 '+s.projects.length+' / '+s.rounds+' 轮'}　剩余 {s.left} / {s.cap} 次</small>
  {active?.community?.last_close&&<small>上次{active.community.last_close.voluntary?"全组休息":"可用成员休息"}在第 {active.community.last_close.number} 条后</small>}

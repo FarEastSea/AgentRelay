@@ -12,6 +12,37 @@ from uuid import uuid4
 
 CLIENTS = ("codex", "antigravity", "workbuddy", "muse", "doubao")
 LEASE = 300
+ALLOWED_IMAGE_MIMES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+MAX_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_FILE_BYTES = 128 * 1024
+
+
+def parse_ask_user(text):
+    """Parse structured interactive question JSON returned by an agent, if present."""
+    import re
+    raw = str(text or "").strip()
+    if "ask_user" not in raw:
+        return None
+    m = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, re.I)
+    if m:
+        raw = m.group(1).strip()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("ask_user"), dict):
+        return None
+    q = parsed["ask_user"]
+    question = str(q.get("question") or "").strip()
+    if not question or len(question) > 500:
+        return None
+    raw_opts = q.get("options") if isinstance(q.get("options"), list) else []
+    options = []
+    for item in raw_opts[:6]:
+        opt = str(item or "").strip()
+        if opt and len(opt) <= 80 and opt not in options:
+            options.append(opt)
+    return {"question": question, "options": options, "multi": bool(q.get("multi", False))}
 
 
 def digest(secret):
@@ -62,6 +93,13 @@ class Board:
               assigned TEXT, lease TEXT, until REAL, version INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS requests(
               id TEXT PRIMARY KEY, fingerprint TEXT, result TEXT);
+            CREATE TABLE IF NOT EXISTS attachments(
+              id TEXT PRIMARY KEY, owner_ref TEXT, kind TEXT, name TEXT,
+              mime TEXT, size INTEGER, data BLOB, created REAL);
+            CREATE INDEX IF NOT EXISTS attach_owner ON attachments(owner_ref);
+            CREATE TABLE IF NOT EXISTS questions(
+              work TEXT PRIMARY KEY, question TEXT, options TEXT,
+              multi INTEGER DEFAULT 0, answer TEXT, created REAL);
             """)
 
             import shared_project
@@ -413,11 +451,61 @@ class Board:
                       m.name FROM work w LEFT JOIN members m ON w.assigned=m.id ORDER BY w.rowid DESC LIMIT 100""")]
             return dict(members=members,tasks=tasks)
 
-    def submit(self, key, text, people, *, mobile_token=None, project=None, retries=0):
+    @staticmethod
+    def _store_attachments(db, owner_ref, items):
+        import base64
+        meta = []
+        if not items:
+            return meta
+        if len(items) > 6:
+            raise Conflict("最多上传 6 个附件")
+        images = 0
+        for item in items:
+            kind = str(item.get("kind") or "")
+            name = str(item.get("name") or "attachment").strip()[:80]
+            mime = str(item.get("mime") or "").strip().lower()
+            raw = str(item.get("data") or "")
+            if kind == "image":
+                images += 1
+                if images > 4:
+                    raise Conflict("最多附带 4 张图片")
+                if mime not in ALLOWED_IMAGE_MIMES:
+                    raise Conflict("仅支持 PNG/JPEG/WebP/GIF 图片")
+                b64 = raw.split(",", 1)[1] if raw.startswith("data:") and "," in raw else raw
+                try:
+                    blob = base64.b64decode(b64, validate=True)
+                except ValueError:
+                    raise Conflict("图片编码无效")
+                if not blob or len(blob) > MAX_IMAGE_BYTES:
+                    raise Conflict("单张图片大小须在 2 MiB 以内")
+            elif kind == "file":
+                blob = raw.encode("utf-8")
+                if len(blob) > MAX_FILE_BYTES:
+                    raise Conflict("单个文本附件须在 128 KiB 以内")
+                mime = mime or "text/plain"
+            else:
+                raise Conflict("不支持的附件类型")
+            aid = str(uuid4())
+            db.execute(
+                "INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?)",
+                (aid, owner_ref, kind, name, mime, len(blob), blob, time.time()),
+            )
+            meta.append({"id": aid, "kind": kind, "name": name, "mime": mime, "size": len(blob)})
+        return meta
+
+    def get_attachment(self, aid):
+        with self.tx() as db:
+            row = db.execute("SELECT mime,name,data FROM attachments WHERE id=?", (aid,)).fetchone()
+            if not row:
+                return None
+            return row["mime"], row["name"], bytes(row["data"])
+
+    def submit(self, key, text, people, *, mobile_token=None, project=None, retries=0, attachments=None):
         import shared_project
         if project is not None and (mobile_token is not None or len(people)<2):
             raise Conflict("Project requires owner, developer and reviewer")
-        fingerprint = digest(json.dumps([text,people])) if project is None else shared_project.stamp([text,people,project,retries])
+        att_sig = [(a.get("kind"), a.get("name"), len(str(a.get("data") or ""))) for a in (attachments or [])]
+        fingerprint = digest(json.dumps([text,people,att_sig])) if project is None else shared_project.stamp([text,people,project,retries])
         with self.tx() as db:
             actor="owner"
             if mobile_token is not None:
@@ -433,6 +521,7 @@ class Board:
                     db.execute("DELETE FROM uploads WHERE batch=?",(key,))
                 return old["result"]
             wid = str(uuid4())
+            att_meta = self._store_attachments(db, wid, attachments)
             if people:
                 if len(set(people))!=len(people):
                     raise Conflict("Choose distinct members")
@@ -443,7 +532,10 @@ class Board:
                               VALUES(?,?,?,0,'open',?)""",(wid,text,json.dumps(people),people[0]))
             if project is not None:
                 shared_project.attach(db,wid,shared_project.materialize(db,key,project,wid),retries)
-            event(db,"task" if people else "note",actor,dict(id=wid,text=text,people=people))
+            body = dict(id=wid,text=text,people=people)
+            if att_meta:
+                body["attachments"] = att_meta
+            event(db,"task" if people else "note",actor,body)
             db.execute("INSERT INTO requests VALUES(?,?,?)",(key,fingerprint,wid))
             return wid
 
@@ -487,14 +579,32 @@ class Board:
                 if key:
                     db.execute("INSERT INTO requests VALUES(?,?,?)",(key,"claim",wid))
                 event(db,"claimed",row["assigned"],{"id":wid})
-            history = [json.loads(item[0])["text"] for item in db.execute(
-                "SELECT body FROM events WHERE kind='deliver' AND json_extract(body,'$.id')=? ORDER BY seq",(wid,))]
+            history = []
+            for kind, body_raw in db.execute(
+                "SELECT kind,body FROM events WHERE kind IN ('deliver','user_answer') AND json_extract(body,'$.id')=? ORDER BY seq",
+                (wid,),
+            ):
+                b = json.loads(body_raw)
+                history.append(("用户答复：" + b["text"]) if kind == "user_answer" else b["text"])
+            att_rows = db.execute(
+                "SELECT id,kind,name,mime,size,data FROM attachments WHERE owner_ref=? ORDER BY created",
+                (wid,),
+            ).fetchall()
+            att_payload = []
+            import base64
+            for ar in att_rows:
+                item = {"id": ar["id"], "kind": ar["kind"], "name": ar["name"], "mime": ar["mime"], "size": ar["size"]}
+                if ar["kind"] == "file":
+                    item["text"] = bytes(ar["data"]).decode("utf-8", "replace")
+                elif ar["kind"] == "image":
+                    item["b64"] = base64.b64encode(bytes(ar["data"])).decode("ascii")
+                att_payload.append(item)
             branch=db.execute("SELECT parent FROM lanes WHERE child=?",(wid,)).fetchone()
             review=db.execute("""SELECT json_extract(body,'$.text') FROM events
                 WHERE kind='revise' AND json_extract(body,'$.id')=? ORDER BY seq DESC LIMIT 1""",(branch[0] if branch else wid,)).fetchone()
             import shared_project
             return dict(id=wid,lease=lease,project=shared_project.assignment(db,wid,stream),feedback=(review[0] or "") if review else "",member=row["name"],client=row["client"],goal=row["goal"],
-                        step=row["step"],total=len(json.loads(row["participants"])),history=history)
+                        step=row["step"],total=len(json.loads(row["participants"])),history=history,attachments=att_payload)
 
     def renew(self,token,wid,lease):
         with self.tx() as db:
@@ -531,6 +641,20 @@ class Board:
             if not failed:
                 import shared_project
                 shared_project.record(db,row,project)
+            asked = parse_ask_user(result) if (not failed and project is None) else None
+            if asked is not None:
+                db.execute(
+                    "INSERT INTO questions VALUES(?,?,?,?,NULL,?) "
+                    "ON CONFLICT(work) DO UPDATE SET question=excluded.question,options=excluded.options,multi=excluded.multi,answer=NULL,created=excluded.created",
+                    (wid, asked["question"], json.dumps(asked["options"], ensure_ascii=False), 1 if asked["multi"] else 0, time.time()),
+                )
+                event(db, "ask_user", row["assigned"], dict(id=wid, text=asked["question"], options=asked["options"], multi=asked["multi"]))
+                db.execute(
+                    "UPDATE work SET state='awaiting_input',lease=NULL,until=NULL,version=version+1 WHERE id=?",
+                    (wid,),
+                )
+                db.execute("INSERT INTO requests VALUES(?,?,?)", (key, fingerprint, wid))
+                return
             step = row["step"] + int(not failed)
             state = "inspect" if failed else "delivered" if step==len(people) else "open"
             event(db,"failure" if failed else "deliver",row["assigned"],dict(id=wid,text=result,step=row["step"]))
@@ -567,6 +691,26 @@ class Board:
         device=db.execute("""SELECT d.id FROM members m JOIN devices d ON d.id=m.device
                              WHERE m.id=? AND d.active=1""",(mid,)).fetchone()
         return bool(device and Board.access(db,device[0])[1]&4)
+
+    def answer_question(self, wid, version, answer, *, mobile_token=None):
+        clean = str(answer or "").strip()
+        if not clean or len(clean) > 2000:
+            raise Conflict("答复内容无效")
+        with self.tx() as db:
+            actor = "owner" if mobile_token is None else self.device(db, mobile_token, 16)
+            row = db.execute("SELECT * FROM work WHERE id=? AND version=?", (wid, version)).fetchone()
+            if not row or row["state"] != "awaiting_input":
+                raise Conflict("当前任务不在等待答复状态，请刷新")
+            people = json.loads(row["participants"])
+            step = row["step"]
+            if not self.available(db, people[min(step, len(people) - 1)]):
+                raise Conflict("Member revoked")
+            db.execute("UPDATE questions SET answer=? WHERE work=?", (clean, wid))
+            event(db, "user_answer", actor, {"id": wid, "text": clean})
+            db.execute(
+                "UPDATE work SET state='open',lease=NULL,until=NULL,version=version+1 WHERE id=?",
+                (wid,),
+            )
 
     def resolve(self, wid, action, version, *, mobile_token=None, feedback=""):
         if feedback and action!="revise":
@@ -613,6 +757,18 @@ class Board:
             for device in devices:
                 device["mobile"]=bool(db.execute("SELECT 1 FROM companions WHERE device=?",(device["id"],)).fetchone())
                 device["revision"],device["rights"]=self.access(db,device["id"])
+            qmap = {
+                r["work"]: {
+                    "question": r["question"],
+                    "options": json.loads(r["options"] or "[]"),
+                    "multi": bool(r["multi"]),
+                }
+                for r in db.execute("SELECT work,question,options,multi FROM questions WHERE answer IS NULL")
+            }
+            tasks = rows("SELECT w.id,w.goal,w.state,w.assigned,w.step,w.version,p.head,p.blocked,p.retries,(SELECT parent FROM lanes WHERE child=w.id) parent FROM work w LEFT JOIN shared_projects p ON p.work=w.id ORDER BY w.rowid DESC")
+            for t in tasks:
+                if t["state"] == "awaiting_input" and t["id"] in qmap:
+                    t["question"] = qmap[t["id"]]
             return dict(events=entries,devices=devices,
                         members=[{**m,"mode":dict(db.execute("SELECT member,mode FROM agent_modes")).get(m["id"],"collab")} for m in rows("SELECT * FROM members")],
-                        tasks=rows("SELECT w.id,w.goal,w.state,w.assigned,w.step,w.version,p.head,p.blocked,p.retries,(SELECT parent FROM lanes WHERE child=w.id) parent FROM work w LEFT JOIN shared_projects p ON p.work=w.id ORDER BY w.rowid DESC"))
+                        tasks=tasks)

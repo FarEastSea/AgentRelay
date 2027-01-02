@@ -7,12 +7,67 @@ import {WorkshopPanel,socialLabels,type Workshop} from './initiative'
 import {useTheme,ThemeToggle,Icon,SystemModal,type UpdateInfo,type ResolvedTheme} from './ui'
 import type {WorldMember,WorldTag} from './world'
 
+type AttachMeta={id:string,kind:'image'|'file',name:string,mime:string,size:number}
+type AttachDraft={kind:'image'|'file',name:string,mime:string,data:string,preview?:string}
+type AskQuestion={question:string,options:string[],multi:boolean}
 type Member={id:string,name:string,device:string,client:string,mode?:'collab'|'autonomous'}
-type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number}
-type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string},created:number}
+type Task={parent?:string,head?:string,blocked?:number,retries?:number,id:string,assigned:string,state:string,goal:string,version:number,question?:AskQuestion}
+type Entry={seq:number,kind:string,actor:string,body:{text?:string,id?:string,name?:string,title?:string,action?:string,stage?:string,attachments?:AttachMeta[],options?:string[],multi?:boolean},created:number}
 type State={watch?:string,world?:string,studio?:Workshop,members:Member[],tasks:Task[],devices:{id:string,name:string,active:number,seen:number,mobile?:boolean,rights:number,revision:number}[],events:Entry[],local?:{running:boolean,left:number,done?:number,reason:string}}
 const palette=['#d97757','#5b8c67','#6e8199','#c4944e','#9b798f']
-const labels:Record<string,string>={agent_mode:'模式切换',members_added:'追加成员',member_removed:'移除成员',device_deleted:'删除设备记录',circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
+const labels:Record<string,string>={ask_user:'等待答复',user_answer:'用户答复',awaiting_input:'待答复',agent_mode:'模式切换',members_added:'追加成员',member_removed:'移除成员',device_deleted:'删除设备记录',circle_note:'圈内留言',parallel:'并行开发中',division:'自主分工',merge:'合并',joined:'分支已交付',rejoined:'节点已重新配对',rejoin_issued:'生成重连码',REVISE:'待修正',access:'权限变更',open:'等待领取',running:'执行中',inspect:'待核查',delivered:'待验收',accepted:'已验收',cancelled:'已取消',paired:'节点接入',revoked:'节点撤销',claimed:'领取任务',failure:'交付异常',task:'发起任务',note:'留言',deliver:'提交成果',accept:'验收',revise:'返工',expired:'执行超时',retry:'重新派发',cancel:'取消'}
+
+function AttachThumbs({items,apiBase,token,onZoom}:{items?:AttachMeta[],apiBase:string,token:string,onZoom:(url:string,name:string)=>void}){
+  const [urls,setUrls]=useState<Record<string,string>>({})
+  useEffect(()=>{
+    if(!items?.length)return
+    let alive=true
+    const made:string[]=[]
+    items.filter(a=>a.kind==='image').forEach(a=>{
+      fetch(apiBase+'/api/attachments/'+a.id,{headers:{Authorization:'Bearer '+token}})
+        .then(r=>r.ok?r.blob():null)
+        .then(b=>{
+          if(!b||!alive)return
+          const u=URL.createObjectURL(b);made.push(u)
+          setUrls(old=>({...old,[a.id]:u}))
+        }).catch(()=>{})
+    })
+    return ()=>{alive=false;made.forEach(u=>URL.revokeObjectURL(u))}
+  },[items,apiBase,token])
+  if(!items?.length)return null
+  return <div className="att-row">
+    {items.map(a=>a.kind==='image'?(
+      urls[a.id]?<img key={a.id} src={urls[a.id]} alt={a.name} className="att-thumb" onClick={()=>onZoom(urls[a.id],a.name)}/>:<span key={a.id} className="att-chip"><Icon.Image/> {a.name}</span>
+    ):<span key={a.id} className="att-chip"><Icon.Doc/> {a.name}</span>)}
+  </div>
+}
+
+function QuestionCard({task,busy,onAnswer}:{task:Task,busy:boolean,onAnswer:(text:string)=>void}){
+  const q=task.question
+  const [picked,setPicked]=useState<string[]>([])
+  const [custom,setCustom]=useState('')
+  if(!q)return null
+  const toggle=(opt:string)=>setPicked(old=>q.multi?(old.includes(opt)?old.filter(x=>x!==opt):[...old,opt]):[opt])
+  const finalText=[...picked,custom.trim()].filter(Boolean).join('；')
+  return <div className="ask-card">
+    <div className="ask-head"><span className="ask-dot"/><span>需要你确认</span>{q.multi&&<small className="ask-hint">可多选</small>}</div>
+    <p className="ask-q">{q.question}</p>
+    {q.options.length>0&&<div className="ask-list" role={q.multi?'group':'radiogroup'}>
+      {q.options.map((opt,idx)=>{
+        const on=picked.includes(opt)
+        return <button key={opt} type="button" role={q.multi?'checkbox':'radio'} aria-checked={on} className={'ask-row'+(on?' on':'')} onClick={()=>toggle(opt)}>
+          <span className={'ask-indicator'+(q.multi?' square':'')+(on?' on':'')}/>
+          <span className="ask-idx">{idx+1}</span>
+          <span className="ask-label">{opt}</span>
+        </button>
+      })}
+    </div>}
+    <div className="ask-other">
+      <input className="ask-input" placeholder={q.options.length?'其他 / 补充说明（可选）':'输入你的答复…'} value={custom} onChange={e=>setCustom(e.target.value)}/>
+      <button type="button" className="ask-send" disabled={busy||!finalText} onClick={()=>onAnswer(finalText)}>提交答复 →</button>
+    </div>
+  </div>
+}
 
 function Room({people,select,theme,focusId}:{people:WorldMember[],select:(id:string)=>void,theme:ResolvedTheme,focusId:string}){
  const canvas=useRef<HTMLCanvasElement>(null)
@@ -146,6 +201,30 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [devAddClient,setDevAddClient]=useState<Record<string,string>>({})
  const [rProjects,setRProjects]=useState(false)
  const [localPending,setLocalPending]=useState<''|'starting'|'stopping'>('')
+ const [attachments,setAttachments]=useState<AttachDraft[]>([])
+ const [dragOver,setDragOver]=useState(false)
+ const [lightbox,setLightbox]=useState<{url:string,name:string}|null>(null)
+ const filePickRef=useRef<HTMLInputElement>(null)
+
+ async function addFiles(list:File[]){
+   const next:AttachDraft[]=[]
+   for(const f of list){
+     if(attachments.length+next.length>=6){error('最多添加 6 个附件');break}
+     if(f.type.startsWith('image/')){
+       if(!['image/png','image/jpeg','image/webp','image/gif'].includes(f.type)){error('仅支持 PNG/JPEG/WebP/GIF 图片');continue}
+       if(f.size>2*1024*1024){error('单张图片须小于 2 MiB');continue}
+       const dataUrl=await new Promise<string>((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result||''));r.onerror=rej;r.readAsDataURL(f)})
+       next.push({kind:'image',name:f.name||'pasted.png',mime:f.type,data:dataUrl,preview:dataUrl})
+     }else{
+       if(f.size>128*1024){error('文本附件须小于 128 KiB');continue}
+       try{
+         const txt=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer())
+         next.push({kind:'file',name:f.name,mime:f.type||'text/plain',data:txt})
+       }catch{error('仅支持图片或 UTF-8 文本文件')}
+     }
+   }
+   if(next.length)setAttachments(old=>[...old,...next].slice(0,6))
+ }
  const nodeGrant=7
  const clientOptions:[string,string][]=[['codex','Codex'],['antigravity','Antigravity'],['workbuddy','WorkBuddy'],['muse','Muse'],['doubao','豆包']]
  const [leftOpen,setLeftOpen]=useState(true)
@@ -387,24 +466,44 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  )
 
  const composerBlock=(
-   <div className={'compose'+(hudMode?' hud-composer':'')+(composerFocused||sharing||draft?' expanded':'')}>
+   <div
+     className={'compose'+(hudMode?' hud-composer':'')+(composerFocused||sharing||draft||attachments.length?' expanded':'')+(dragOver?' drag-over':'')}
+     onDragOver={e=>{e.preventDefault();if(!dragOver)setDragOver(true)}}
+     onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragOver(false)}}
+     onDrop={e=>{e.preventDefault();setDragOver(false);const fs=Array.from(e.dataTransfer.files||[]);if(fs.length)void addFiles(fs)}}
+   >
+     {attachments.length>0&&<div className="att-row draft-atts">
+       {attachments.map((a,idx)=>(
+         <div key={idx} className="att-draft">
+           {a.kind==='image'&&a.preview?<img src={a.preview} alt={a.name}/>:<span><Icon.Doc/> {a.name}</span>}
+           <button type="button" aria-label="移除附件" onClick={()=>setAttachments(old=>old.filter((_,i)=>i!==idx))}>×</button>
+         </div>
+       ))}
+     </div>}
      <textarea
        maxLength={4000}
-       placeholder="写下共享留言，或选择成员后发起短文协作…"
+       placeholder="输入内容，支持粘贴截图或拖入文件…"
        value={draft}
        onFocus={()=>setComposerFocused(true)}
        onBlur={()=>setComposerFocused(false)}
+       onPaste={e=>{
+         const imgs=Array.from(e.clipboardData.items||[]).filter(it=>it.type.startsWith('image/')).map(it=>it.getAsFile()).filter(Boolean) as File[]
+         if(imgs.length){e.preventDefault();void addFiles(imgs)}
+       }}
        onChange={e=>{write(e.target.value);request.current=''}}
      />
+     <input ref={filePickRef} type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.py,.ts,.tsx,.js,.jsx,.json,.yaml,.yml,.css,.html,.csv,.log" style={{display:'none'}} onChange={e=>{const fs=Array.from(e.target.files||[]);if(fs.length)void addFiles(fs);e.target.value=''}}/>
      {sharing?<SharedForm names={names} goal={draft} api={api} done={()=>{share(false);write('');choose([]);show(1);setRightOpen(true)}}/>:(
        <footer>
-         <button className="share-mode" aria-pressed={sharing} onClick={()=>share(!sharing)}>{sharing?'返回普通协作':'共享工程文件'}</button>
-         <span>{names.map(name).join(' → ')||'未选成员仅发布留言 · 点选左侧成员发起协作'}</span>
-         <button disabled={busy||!draft.trim()} onClick={()=>act(async()=>{
+         <button type="button" className="share-mode icon-only-attach" title="添加图片或文本文件" aria-label="添加图片或文本文件" onClick={()=>filePickRef.current?.click()}><Icon.Clip/></button>
+         <button className="share-mode" aria-pressed={sharing} onClick={()=>share(!sharing)}>{sharing?'返回':'共享工程'}</button>
+         <span>{names.map(name).join(' → ')||'未选成员仅留言'}</span>
+         <button disabled={busy||(!draft.trim()&&!attachments.length)} onClick={()=>act(async()=>{
            request.current ||=crypto.randomUUID()
-           await api('submit',{text:draft,key:request.current,people:names})
-           write(current=>current===draft?'':current);choose(current=>current===names?[]:current);request.current='';show(names.length?1:0);setRightOpen(true)
-         })}>{names.length?'发起协作':'发布留言'} ↗</button>
+           const payload=attachments.map(({kind,name,mime,data})=>({kind,name,mime,data}))
+           await api('submit',{text:draft,key:request.current,people:names,attachments:payload})
+           write(current=>current===draft?'':current);setAttachments([]);choose(current=>current===names?[]:current);request.current='';show(names.length?1:0);setRightOpen(true)
+         })}>{names.length?'发起协作':'发送'} ↗</button>
        </footer>
      )}
      {sharing&&<div className="compose-tools"><button className="share-mode" aria-pressed={sharing} onClick={()=>share(false)}>返回普通协作</button></div>}
@@ -428,11 +527,18 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
            a.href=URL.createObjectURL(await api(tag?'build/'+id+'/'+tag:'project/'+id+'/'+rev))
            a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
          })} send={payload=>act(async()=>{const s=await api('studio',payload);set(old=>({...old,studio:s}))})}/>}
-       {tab===0&&[...data.events].reverse().map(e=><article key={e.seq}>
-         <small>{new Date(e.created*1000).toLocaleTimeString()}　{labels[e.kind]||socialLabels[e.body.action||e.body.stage||e.kind]}　{e.body.id?.slice(0,6)}</small>
-         {e.body.title&&<h3>{e.body.title}</h3>}
-         <b>{e.body.name||name(e.actor)}</b><p>{e.body.text}</p></article>)}
+       {tab===0&&[...data.events].reverse().map(e=>{
+         const qTask=e.kind==='ask_user'?data.tasks.find(t=>t.id===e.body.id&&t.state==='awaiting_input'):undefined
+         return <article key={e.seq}>
+           <small>{new Date(e.created*1000).toLocaleTimeString()}　{labels[e.kind]||socialLabels[e.body.action||e.body.stage||e.kind]}　{e.body.id?.slice(0,6)}</small>
+           {e.body.title&&<h3>{e.body.title}</h3>}
+           <b>{e.body.name||name(e.actor)}</b>{e.body.text&&<p>{e.body.text}</p>}
+           <AttachThumbs items={e.body.attachments} apiBase={apiBase} token={token} onZoom={(url,n)=>setLightbox({url,name:n})}/>
+           {qTask&&<QuestionCard task={qTask} busy={busy} onAnswer={ans=>act(()=>api('work/'+qTask.id+'/answer',{version:qTask.version,answer:ans}))}/>}
+         </article>
+       })}
        {tab===1&&data.tasks.map(t=><article key={t.id}><small>{t.parent&&("分支 · "+t.parent.slice(0,6)+" / ")}{t.id.slice(0,6)}　{labels[t.state]}　{name(t.assigned)}</small><b>{t.goal}</b>
+         {t.state==='awaiting_input'&&<QuestionCard task={t} busy={busy} onAnswer={ans=>act(()=>api('work/'+t.id+'/answer',{version:t.version,answer:ans}))}/>}
          {t.head&&<SharedResult key={t.version} id={t.id} api={api} state={t.state} blocked={t.state==='delivered'&&!!t.blocked}/>}
          {data.events.filter(e=>e.body.id===t.id&&e.kind==='deliver').map(e=><p key={e.seq}>{name(e.actor)} · {e.body.text}</p>)}
          {(t.parent?(t.state==='inspect'?['retry']:[]):t.state==='delivered'?(t.blocked?['revise','cancel']:['accept','revise']):t.state==='inspect'?['retry','cancel']:['cancelled','accepted'].includes(t.state)?[]:['cancel']).map(action=><button key={action} disabled={busy} onClick={()=>act(async()=>{
@@ -500,22 +606,26 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
                    </select>
                  </div>
                </details>
-               <small>本机 Agent（{Object.keys(remoteInfo.members).length}）</small>
-               {Object.keys(remoteInfo.members).length>0?<div className="perm-badges">{Object.entries(remoteInfo.members).map(([k,v])=>(
-                 <span key={k} className="pill-removable">{k} · {v}<button type="button" disabled={busy} title={'移除 '+k} aria-label={'移除 '+k} onClick={()=>{if(confirm('从远端与本机同时移除 Agent「'+k+'」？'))act(async()=>{setRemoteInfo(await api('remote/members/remove',{name:k}))})}}>×</button></span>
-               ))}</div>:<small>点选下方客户端接入远端世界</small>}
-               <div className="perm-checks" style={{margin:'4px 0'}}>
+               <div className="agent-chip-grid">
                  {clientOptions.map(([cid,label])=>{
-                   const added=Object.values(remoteInfo.members).includes(cid)
-                   return <button key={cid} type="button" className="mini-copy" disabled={busy||added} onClick={()=>act(async()=>{
-                     setRemoteInfo(await api('remote/members',{members:{[label]:cid}}))
-                   })}>{added?'✓ '+label:'＋ '+label}</button>
+                   const match=Object.entries(remoteInfo.members).find(([,v])=>v===cid)
+                   const activeOn=Boolean(match)
+                   return <button key={cid} type="button" className={'agent-chip-btn'+(activeOn?' on':'')} disabled={busy} onClick={()=>{
+                     if(match){
+                       if(confirm(`移除「${match[0]}」？`))act(async()=>{setRemoteInfo(await api('remote/members/remove',{name:match[0]}))})
+                     }else{
+                       act(async()=>{setRemoteInfo(await api('remote/members',{members:{[label]:cid}}))})
+                     }
+                   }}><span className={'chip-dot'+(activeOn?' on':'')}/>{label}</button>
                  })}
+                 {Object.entries(remoteInfo.members).filter(([,v])=>!clientOptions.some(([cid])=>cid===v)||Object.entries(remoteInfo.members).filter(([,vv])=>vv===v).length>1).map(([k,v])=>(
+                   <span key={k} className="pill-removable">{k} · {v}<button type="button" disabled={busy} title={'移除 '+k} onClick={()=>{if(confirm(`移除「${k}」？`))act(async()=>{setRemoteInfo(await api('remote/members/remove',{name:k}))})}}>×</button></span>
+                 ))}
                </div>
                <details className="remote-add">
-                 <summary>＋ 自定义名称添加 Agent</summary>
+                 <summary>＋ 自定义名称</summary>
                  <div className="remote-member-row">
-                   <input placeholder="自定义显示名（如 Codex-2）" value={addName} onChange={e=>setAddName(e.target.value)}/>
+                   <input placeholder="如 Codex-2" value={addName} onChange={e=>setAddName(e.target.value)}/>
                    <select aria-label="追加客户端类型" value={addClient} onChange={e=>setAddClient(e.target.value)}>
                      {clientOptions.map(([val,label])=><option key={val} value={val}>{label}</option>)}
                    </select>
@@ -526,11 +636,11 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
                  </div>
                </details>
                {remoteInfo.reason&&<small className="remote-status">{remoteInfo.reason}</small>}
-               <label className="remote-check"><input type="checkbox" checked={remoteInfo.running?remoteInfo.projects:rProjects} disabled={remoteInfo.running} onChange={e=>setRProjects(e.target.checked)}/>允许领取工程源码并隔离测试</label>
+               <label className="remote-check"><input type="checkbox" checked={remoteInfo.running?remoteInfo.projects:rProjects} disabled={remoteInfo.running} onChange={e=>setRProjects(e.target.checked)}/>工程隔离测试</label>
                <div className="pair-actions">
-                 <button disabled={busy||(!remoteInfo.running&&!Object.keys(remoteInfo.members).length)} onClick={()=>act(async()=>{const res=await api(remoteInfo.running?'remote/stop':'remote/start',remoteInfo.running?{}:{projects:rProjects});setRemoteInfo(res)})}>{remoteInfo.running?'暂停接单':'启动接单'}</button>
-                 <button disabled={busy} onClick={()=>act(async()=>{setRemoteInfo(await api('remote/status?sync=true'))})}>同步</button>
-                 <button disabled={busy} onClick={()=>act(async()=>{if(confirm('移除该远端连接配置？不会删除远端数据。')){setRemoteInfo(await api('remote/remove',{}))}})}>移除</button>
+                 <button disabled={busy||(!remoteInfo.running&&!Object.keys(remoteInfo.members).length)} onClick={()=>act(async()=>{const res=await api(remoteInfo.running?'remote/stop':'remote/start',remoteInfo.running?{}:{projects:rProjects});setRemoteInfo(res)})}>{remoteInfo.running?'⏸ 暂停':'▶ 启动'}</button>
+                 <button disabled={busy} onClick={()=>act(async()=>{setRemoteInfo(await api('remote/status?sync=true'))})}>↻ 同步</button>
+                 <button disabled={busy} onClick={()=>act(async()=>{if(confirm('移除该远端连接配置？不会删除远端数据。')){setRemoteInfo(await api('remote/remove',{}))}})}>✕ 移除</button>
                </div>
              </>
            ):(
@@ -697,6 +807,9 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        setUpdateInfo={setUpdateInfo}
        initialTab={sysTab}
      />
+     {lightbox&&<div className="lightbox-backdrop" onClick={()=>setLightbox(null)}>
+       <img src={lightbox.url} alt={lightbox.name}/>
+     </div>}
    </div>
  )
 }

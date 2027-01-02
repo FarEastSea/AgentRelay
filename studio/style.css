@@ -520,10 +520,10 @@ article button { margin: 5px 6px 0 0; font-size: 12px; padding: 5px 10px; }
 .local { margin-top: 8px; font-size: 12px; padding: 9px 10px; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: var(--r-md); }
 .local label { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
 .local > button { width: 100%; background: var(--accent); color: #fff; border: 0; padding: 7px; font-size: 12.5px; }
-.client-auth { width: 100%; margin: 2px 0; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface-solid); }
+.client-auth { width: 100%; margin: 2px 0; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); }
 .client-auth summary { cursor: pointer; font-size: 11.5px; font-weight: 500; color: var(--text-secondary); user-select: none; }
 .client-auth-list { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 7px 0 5px; }
-.client-auth small { display: block; font-size: 10.5px; line-height: 1.45; color: var(--text-tertiary); }
+.client-auth small { display: block; font-size: 10.5px; line-height: 1.45; color: var(--text-muted); }
 
 /* Modern Custom Form Controls (Replaces raw browser checkboxes, radios, selects, file pickers) */
 input[type="checkbox"], input[type="radio"] {
@@ -734,8 +734,8 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
   padding: 6px 8px; border-radius: var(--r-sm);
   background: var(--surface-subtle); border: 1px solid var(--border); font-size: 12px;
 }
-.pair-endpoint span { color: var(--text-tertiary); flex: 0 0 auto; }
-.pair-endpoint code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: Consolas, ui-monospace, monospace; font-size: 11.5px; color: var(--text-primary); }
+.pair-endpoint span { color: var(--text-muted); flex: 0 0 auto; }
+.pair-endpoint code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: Consolas, ui-monospace, monospace; font-size: 11.5px; color: var(--text); }
 .pair-warn {
   margin: 0 0 8px; padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
@@ -756,17 +756,17 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 }
 .pair-steps { margin: 0 0 8px; padding-left: 18px; font-size: 11.5px; line-height: 1.55; color: var(--text-secondary); }
 .pair-steps li { margin-bottom: 6px; }
-.pair-steps code { font-family: Consolas, ui-monospace, monospace; font-size: 11px; color: var(--text-primary); overflow-wrap: anywhere; }
+.pair-steps code { font-family: Consolas, ui-monospace, monospace; font-size: 11px; color: var(--text); overflow-wrap: anywhere; }
 .cmd-box {
   display: flex; align-items: flex-start; gap: 6px; margin-top: 4px;
   padding: 6px 8px; border-radius: var(--r-sm);
-  background: var(--surface-solid); border: 1px solid var(--border);
+  background: var(--surface); border: 1px solid var(--border);
 }
 .cmd-box code { flex: 1; min-width: 0; white-space: pre-wrap; word-break: break-all; }
 .mini-copy {
   flex: 0 0 auto; padding: 3px 8px !important; font-size: 11px !important;
-  border-radius: var(--r-sm) !important; background: var(--surface-solid) !important;
-  border: 1px solid var(--border-strong) !important; color: var(--text-primary) !important;
+  border-radius: var(--r-sm) !important; background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important; color: var(--text) !important;
 }
 .remote-card { border-color: color-mix(in srgb, var(--accent) 28%, var(--border)) !important; }
 .remote-form { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
@@ -872,7 +872,7 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 .member-row .member-main {
   display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
   border: 0; background: transparent; padding: 2px; text-align: left; box-shadow: none;
-  color: var(--text-primary);
+  color: var(--text);
 }
 .member-row .member-main div {
   flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px;
@@ -880,20 +880,20 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .member-row .member-main small {
-  display: block; font-size: 11px; font-weight: 400; color: var(--text-tertiary);
+  display: block; font-size: 11px; font-weight: 400; color: var(--text-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .member-del {
   flex: 0 0 24px; width: 24px; height: 24px; padding: 0; line-height: 1;
   display: inline-grid; place-items: center;
   border-radius: var(--r-sm); border: 1px solid transparent; background: transparent;
-  color: var(--text-tertiary); font-size: 15px; box-shadow: none;
+  color: var(--text-muted); font-size: 15px; box-shadow: none;
 }
 .member-del:hover { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
 .pill-removable { display: inline-flex; align-items: center; gap: 4px; padding-right: 3px !important; }
 .pill-removable button {
   width: 15px; height: 15px; padding: 0; line-height: 1; border: 0;
-  border-radius: 999px; background: transparent; color: var(--text-tertiary); font-size: 12px;
+  border-radius: 999px; background: transparent; color: var(--text-muted); font-size: 12px;
 }
 .pill-removable button:hover { color: var(--accent); background: var(--accent-soft); }
 .device-members { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
@@ -901,14 +901,20 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 .member-mode {
   display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
   padding: 2px; border-radius: var(--r-sm);
-  background: var(--surface-solid); border: 1px solid var(--border);
+  background: var(--surface-subtle); border: 1px solid var(--border);
 }
 .member-mode button {
-  border: 0; background: transparent; color: var(--text-tertiary);
+  border: 0; background: transparent; color: var(--text-muted);
   font-size: 11px; padding: 3px 6px; border-radius: calc(var(--r-sm) - 2px); font-weight: 500;
 }
-.member-mode button.on { background: var(--surface-subtle); color: var(--text-primary); }
-.member-mode button.on.auto { background: var(--accent-soft); color: var(--accent); }
+.member-mode button.on {
+  background: var(--surface); color: var(--text); font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.member-mode button.on.auto {
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent-ring);
+}
 .perm-tabs {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
   background: var(--surface-subtle); border: 1px solid var(--border);
@@ -918,11 +924,11 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
   border: 0; background: transparent; color: var(--text-secondary);
   padding: 6px 8px; font-size: 12px; border-radius: var(--r-sm); font-weight: 500;
 }
-.perm-tabs button.on { background: var(--surface-solid); color: var(--text-primary); box-shadow: var(--shadow-sm); }
+.perm-tabs button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 .perm-panel { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
 .perm-panel > button { background: var(--accent); color: #fff; border: 0; padding: 7px 10px; font-weight: 500; }
 .perm-checks { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-subtle); border: 1px solid var(--border); }
-.perm-checks label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-primary); cursor: pointer; }
+.perm-checks label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); cursor: pointer; }
 .perm-radio-list { display: flex; flex-direction: column; gap: 5px; }
 .perm-tier {
   display: flex; align-items: center; gap: 8px; padding: 7px 9px;
@@ -931,10 +937,10 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 }
 .perm-tier.on { border-color: var(--accent); background: var(--accent-soft); }
 .perm-tier span { display: flex; flex-direction: column; gap: 1px; }
-.perm-tier b { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.perm-tier b { font-size: 12px; font-weight: 600; color: var(--text); }
 .perm-tier small { font-size: 11px; color: var(--text-secondary); }
 .device-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.device-state { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-tertiary); }
+.device-state { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-muted); }
 .device-state.on { background: color-mix(in srgb, #4f8a65 18%, transparent); color: #4f8a65; }
 .perm-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .perm-badges span {

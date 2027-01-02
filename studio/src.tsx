@@ -154,7 +154,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [sysOpen,setSysOpen]=useState(false)
  const [sysTab,setSysTab]=useState<'update'|'storage'>('update')
  const [updateInfo,setUpdateInfo]=useState<UpdateInfo|null>(null)
- const [clientPerms,setClientPerms]=useState<Record<string,boolean>>({codex:false,antigravity:false,workbuddy:false,muse:true,doubao:true})
+ const [clientPerms,setClientPerms]=useState<Record<string,boolean>>({codex:true,antigravity:true,workbuddy:true,muse:true,doubao:true})
  const [serverMismatch,setServerMismatch]=useState(false)
  const initialVer=useRef('')
  const [isDesktop,setIsDesktop]=useState(()=>matchMedia('(min-width: 851px)').matches)
@@ -335,7 +335,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
        <span>{data.local.running?'本机 CLI · 持续接单中（已领取 '+(data.local.done??0)+' 步）':data.local.reason||'本机 CLI · 手动开启，持续接单直至暂停'}</span>
        <label><input type="checkbox" checked={workFiles} disabled={!!data.local?.running} onChange={e=>allowFiles(e.target.checked)}/>领取工程并隔离测试</label>
        <details className="client-auth">
-         <summary>沿用客户端已有授权</summary>
+         <summary>客户端授权（默认沿用已有授权）</summary>
          <div className="client-auth-list">
            {([['codex','Codex'],['antigravity','Antigravity'],['workbuddy','WorkBuddy']] as const).map(([cid,cname])=>(
              <label key={cid}><input type="checkbox" checked={!!clientPerms[cid]} onChange={e=>{
@@ -344,7 +344,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
              }}/>{cname}</label>
            ))}
          </div>
-         <small>勾选后不再附加只读/忽略配置参数，权限交由各客户端内已配置的授权管理。Muse / 豆包等云端运行时默认沿用其自身完整环境，无需本地目录配置。</small>
+         <small>取消勾选可切回只读/忽略配置沙箱；Muse / 豆包等云端运行时始终使用自身完整环境。</small>
        </details>
        <button disabled={busy||studio?.status==='active'||studio?.busy} onClick={()=>act(async()=>{
          if(!data.local?.running&&!confirm('将持续领取本机待办直至手动点击「暂停领取」。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
@@ -390,7 +390,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
      {sharing?<SharedForm names={names} goal={draft} api={api} done={()=>{share(false);write('');choose([]);show(1);setRightOpen(true)}}/>:(
        <footer>
          <button className="share-mode" aria-pressed={sharing} onClick={()=>share(!sharing)}>{sharing?'返回普通协作':'共享工程文件'}</button>
-         <span>{names.map(name).join(' → ')||'成员不会自动回复普通留言'}</span>
+         <span>{names.map(name).join(' → ')||'未选成员仅发布留言 · 点选左侧成员发起协作'}</span>
          <button disabled={busy||!draft.trim()} onClick={()=>act(async()=>{
            request.current ||=crypto.randomUUID()
            await api('submit',{text:draft,key:request.current,people:names})

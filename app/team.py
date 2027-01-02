@@ -14,7 +14,7 @@ from edit_scope import FileSet
 
 AGENTS = ("antigravity","codex","workbuddy","muse","doubao")
 LOCAL_AUTH_CLIENTS = ("codex","antigravity","workbuddy")
-_INHERIT_AUTH = {"codex": False, "antigravity": False, "workbuddy": False, "muse": True, "doubao": True}
+_INHERIT_AUTH = {"codex": True, "antigravity": True, "workbuddy": True, "muse": True, "doubao": True}
 
 
 def set_inherit_clients(mapping):
@@ -25,7 +25,7 @@ def set_inherit_clients(mapping):
 
 def get_inherit_clients():
     return {
-        **{name: bool(_INHERIT_AUTH.get(name, False)) for name in LOCAL_AUTH_CLIENTS},
+        **{name: bool(_INHERIT_AUTH.get(name, True)) for name in LOCAL_AUTH_CLIENTS},
         "muse": True,
         "doubao": True,
     }
@@ -39,7 +39,7 @@ def inherits_auth(agent):
         allowed = {part.strip() for part in raw_env.split(",") if part.strip()}
         if "*" in allowed or agent in allowed:
             return True
-    return bool(_INHERIT_AUTH.get(agent, False))
+    return bool(_INHERIT_AUTH.get(agent, True))
 
 
 def ask(project,agent,prompt):

@@ -75,7 +75,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
 
     class Pair(Body):
         code: str = Field(min_length=20,max_length=128)
-        members: dict[str,str] = Field(min_length=1,max_length=10)
+        members: dict[str,str] = Field(default_factory=dict,max_length=10)
 
     class Access(Body):
         rights:int
@@ -625,6 +625,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                         raise HTTPException(403,"配对码无效或已过期（5 分钟内有效且只能使用一次）")
                     if resp.status_code==404:
                         raise HTTPException(404,"未找到配对接口，请检查协调中心地址")
+                    if resp.status_code==422:
+                        raise HTTPException(422,"服务端暂不支持无成员预配对，请先更新 NAS 服务端镜像后重试")
                     resp.raise_for_status()
                     body=resp.json()
                     token=body["token"]
@@ -632,8 +634,12 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     world_list=body.get("worlds") if isinstance(body.get("worlds"),list) and body.get("worlds") else [matched_world]
             except HTTPException:
                 raise
+            except httpx.HTTPStatusError as exc:
+                raise HTTPException(502,f"远端协调中心返回异常（HTTP {exc.response.status_code}）")
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心，请检查网络或地址")
+            except (KeyError,ValueError):
+                raise HTTPException(502,"远端协调中心返回格式异常")
             write_private(remote_profile,dict(token=token,url=url,members=cleaned,remote_world=matched_world,worlds=world_list))
             remote_state.update(running=False,done=0,projects=False,reason="")
             return remote_summary()
@@ -697,6 +703,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     confirmed=resp.json().get("members",merged)
             except HTTPException:
                 raise
+            except httpx.HTTPStatusError as exc:
+                raise HTTPException(502,f"远端协调中心返回异常（HTTP {exc.response.status_code}）")
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心")
             raw["members"]=confirmed
@@ -724,6 +732,8 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                     confirmed=resp.json().get("members")
             except HTTPException:
                 raise
+            except httpx.HTTPStatusError as exc:
+                raise HTTPException(502,f"远端协调中心返回异常（HTTP {exc.response.status_code}）")
             except httpx.TransportError:
                 raise HTTPException(502,"无法连接到远端协调中心")
             raw["members"]=confirmed if isinstance(confirmed,dict) else {k:v for k,v in raw.get("members",{}).items() if k!=target}

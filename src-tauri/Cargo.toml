@@ -1,6 +1,6 @@
 [package]
 name = "agentrelay-desktop"
-version = "0.1.0-alpha.8"
+version = "0.1.0-alpha.9"
 description = "AgentRelay Office native Windows/desktop shell"
 authors = ["AgentRelay"]
 edition = "2021"

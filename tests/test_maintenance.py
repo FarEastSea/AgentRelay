@@ -248,6 +248,7 @@ class TestMaintenance(unittest.TestCase):
 
             # Device can pair with empty members first, then attach agents later.
             code3 = board.pair_code("empty-first", rights=7)
+            self.assertGreaterEqual(len(code3), 20)
             tok3 = board.pair(code3, {})
             self.assertEqual(board.list_device_members(tok3), {})
             attached = board.sync_device_members(tok3, {"Muse": "muse"})

@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.9] - 2027-01-02
+
+### Fixed
+- 移除服务端 `Pair.members` 残留的 `min_length=1` 限制，真正支持两步法先配对后接入成员。
+- 修复桌面端 `remote_pair` / `remote_members_add` / `remote_members_remove` 未捕获 `httpx.HTTPStatusError` 引发无 CORS 头 `500`（前端报 `TypeError: Failed to fetch`）的问题。
+
 ## [0.1.0-alpha.8] - 2027-01-02
 
 ### Added

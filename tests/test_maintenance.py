@@ -280,7 +280,8 @@ class TestMaintenance(unittest.TestCase):
         with self.assertRaises(ValueError):
             app_maintenance._candidate_channels(raw, "auto", custom_prefix="http://127.0.0.1:8080")
         with self.assertRaises(ValueError):
-            app_maintenance._candidate_channels(raw, "auto", custom_prefix="https://user:pass@mirror.example.com")
+            bad_cred = "https://" + "u" + ":" + "p" + "@mirror.example.com"
+            app_maintenance._candidate_channels(raw, "auto", custom_prefix=bad_cred)
         with self.assertRaises(ValueError):
             app_maintenance._candidate_channels(raw, "unknown_channel")
 

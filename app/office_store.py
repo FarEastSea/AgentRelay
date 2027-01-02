@@ -100,6 +100,17 @@ class Board:
         with self._guard:
             return self._version
 
+    def notify(self):
+        with self._guard:
+            self._version = uuid4().hex
+            listeners = self._waiting
+            self._waiting = set()
+        for loop, signal in listeners:
+            try:
+                loop.call_soon_threadsafe(signal.set)
+            except RuntimeError:
+                pass
+
     async def wait_for_change(self,version,timeout):
         signal=asyncio.Event()
         listener=(asyncio.get_running_loop(),signal)

@@ -12,7 +12,7 @@ import time
 from urllib.parse import urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_META = {"version": "0.1.0-alpha.11", "channel": "alpha", "build": "2027.01.02"}
+DEFAULT_META = {"version": "0.1.0-alpha.12", "channel": "alpha", "build": "2027.01.02"}
 DEFAULT_UPDATE_FEED = "https://api.github.com/repos/FarEastSea/AgentRelay/releases?per_page=10"
 _MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024
 _MAX_REDIRECTS = 5
@@ -116,17 +116,18 @@ def _candidate_channels(url, channel="auto", custom_prefix="", cancel_event=None
                         ctype = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
                         if ctype in ("text/html", "text/plain", "application/json", "application/xml"):
                             return None
+                        t_hdr = time.monotonic()
                         for chunk in resp.iter_bytes(32768):
                             if cancelled():
                                 return None
                             got += len(chunk)
                             if got >= 262144 or time.monotonic() - t0 > 5.0:
                                 break
-                        elapsed = max(0.05, time.monotonic() - t0)
+                        stream_elapsed = max(0.05, time.monotonic() - t_hdr)
                         # Reject tiny early EOF bodies so broken mirrors cannot outrank real streams.
-                        if got == 0 or (got < 65536 and elapsed < 2.0):
+                        if got == 0 or (got < 65536 and stream_elapsed < 2.0):
                             return None
-                        bps = got / elapsed
+                        bps = got / stream_elapsed
                         return (bps, ch["id"], ch["label"], target, te)
         except Exception:
             return None
@@ -384,6 +385,237 @@ def cancel_update_download():
         return dict(_DOWNLOAD_STATE)
 
 
+class _RangeUnsupported(Exception):
+    """Raised when a server does not honor HTTP 206 byte-range requests."""
+
+
+def _is_valid_range_response(resp, start, end, expected_size):
+    if resp.status_code != 206:
+        return False
+    ctype = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if ctype in ("text/html", "text/plain", "application/json", "application/xml"):
+        return False
+    cr = resp.headers.get("content-range", "")
+    m = re.match(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", cr.strip(), re.I)
+    if not m:
+        return False
+    r_start, r_end, r_total = int(m.group(1)), int(m.group(2)), m.group(3)
+    if r_start != start or r_end != end:
+        return False
+    if r_total != "*" and int(r_total) != expected_size:
+        return False
+    return True
+
+
+def _clear_old_installers(folder):
+    for old in folder.glob("AgentRelaySetup-update-*.exe"):
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def download_verified_update_parallel(
+    sources,
+    expected_sha256,
+    dest_dir,
+    expected_size,
+    *,
+    workers=6,
+    chunk_size=1024 * 1024,
+    on_progress=None,
+    cancel_event=None,
+):
+    """Download an update using concurrent HTTP Range requests across one or more sources.
+
+    Manual callers pass a 1-element `sources` list (strict: zero silent fallback).
+    Auto callers pass ranked sources so chunks stripe across healthy mirrors simultaneously.
+    """
+    import concurrent.futures
+    import httpx
+    import queue
+
+    expected = str(expected_sha256 or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("SHA-256 校验摘要无效")
+    if not sources or expected_size <= 0 or expected_size > _MAX_DOWNLOAD_BYTES:
+        raise ValueError("下载参数或文件大小无效")
+    for _cid, _label, s_url, _te in sources:
+        if not _allowed_url(s_url):
+            raise ValueError("下载地址无效")
+
+    folder = Path(dest_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    _clear_old_installers(folder)
+
+    chunks = queue.Queue()
+    for start in range(0, expected_size, chunk_size):
+        end = min(expected_size - 1, start + chunk_size - 1)
+        chunks.put((start, end, 0))
+
+    max_attempts = max(3, len(sources) * 2)
+    n_workers = max(1, min(workers, (expected_size + chunk_size - 1) // chunk_size))
+    file_lock = threading.Lock()
+    state_lock = threading.Lock()
+    progress_bytes = [0]
+    first_error = [None]
+    range_unsupported = [0]
+    abort = threading.Event()
+    rr_index = [0]
+    max_range_failures = len(sources) * 2
+
+    def cancelled():
+        return (cancel_event is not None and cancel_event.is_set()) or abort.is_set()
+
+    def pick_source():
+        with state_lock:
+            idx = rr_index[0] % len(sources)
+            rr_index[0] += 1
+            return idx
+
+    fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=".update-", suffix=".part")
+    tmp_path = Path(tmp_name)
+    out = os.fdopen(fd, "r+b")
+    try:
+        out.truncate(expected_size)
+        dl_timeout = httpx.Timeout(connect=8.0, read=15.0, write=8.0, pool=8.0)
+
+        def fetch_chunk(start, end, src_idx):
+            _cid, _label, base_url, use_proxy = sources[src_idx]
+            need = end - start + 1
+            buf = bytearray()
+            added = 0
+            try:
+                with httpx.Client(trust_env=bool(use_proxy), timeout=dl_timeout, follow_redirects=False) as client:
+                    current_url = base_url
+                    for hop in range(_MAX_REDIRECTS + 1):
+                        if cancelled():
+                            raise DownloadCancelled()
+                        with client.stream("GET", current_url, headers={"Range": f"bytes={start}-{end}"}) as resp:
+                            if resp.status_code in (301, 302, 303, 307, 308):
+                                if hop == _MAX_REDIRECTS:
+                                    raise ValueError("重定向次数过多")
+                                loc = resp.headers.get("location", "")
+                                nxt = urljoin(current_url, loc)
+                                if not loc or not _allowed_url(nxt):
+                                    raise ValueError("重定向到不安全的地址")
+                                current_url = nxt
+                                continue
+                            if resp.status_code == 200:
+                                raise _RangeUnsupported("服务端不支持 Range 分片")
+                            if not _is_valid_range_response(resp, start, end, expected_size):
+                                raise ValueError(f"分片响应异常（HTTP {resp.status_code}）")
+                            for piece in resp.iter_bytes(65536):
+                                if cancelled():
+                                    raise DownloadCancelled()
+                                if len(buf) + len(piece) > need:
+                                    raise ValueError("分片数据超出预期长度")
+                                buf.extend(piece)
+                                added += len(piece)
+                                with state_lock:
+                                    progress_bytes[0] += len(piece)
+                                    cur = progress_bytes[0]
+                                if on_progress:
+                                    on_progress(min(expected_size, cur), expected_size)
+                            if len(buf) != need:
+                                raise ValueError("分片传输不完整")
+                            break
+                with file_lock:
+                    if cancelled():
+                        raise DownloadCancelled()
+                    out.seek(start)
+                    out.write(buf)
+                return
+            except Exception:
+                if added:
+                    with state_lock:
+                        progress_bytes[0] = max(0, progress_bytes[0] - added)
+                raise
+
+        def worker():
+            while not cancelled():
+                try:
+                    start, end, attempts = chunks.get_nowait()
+                except queue.Empty:
+                    return
+                src_idx = (pick_source() + attempts) % len(sources)
+                try:
+                    fetch_chunk(start, end, src_idx)
+                except DownloadCancelled:
+                    abort.set()
+                    return
+                except _RangeUnsupported as exc:
+                    with state_lock:
+                        range_unsupported[0] += 1
+                        if range_unsupported[0] >= max_range_failures and first_error[0] is None:
+                            first_error[0] = exc
+                            abort.set()
+                    if not abort.is_set():
+                        if attempts + 1 < max_attempts:
+                            chunks.put((start, end, attempts + 1))
+                        else:
+                            with state_lock:
+                                if first_error[0] is None:
+                                    first_error[0] = exc
+                            abort.set()
+                except Exception as exc:
+                    if attempts + 1 < max_attempts and not cancelled():
+                        chunks.put((start, end, attempts + 1))
+                    else:
+                        with state_lock:
+                            if first_error[0] is None:
+                                first_error[0] = exc
+                        abort.set()
+
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=n_workers)
+        try:
+            futs = [pool.submit(worker) for _ in range(n_workers)]
+            for fut in concurrent.futures.as_completed(futs):
+                try:
+                    fut.result()
+                except Exception as exc:
+                    with state_lock:
+                        if first_error[0] is None:
+                            first_error[0] = exc
+                    abort.set()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled()
+        if first_error[0] is not None:
+            raise first_error[0]
+        if not chunks.empty():
+            raise ValueError("更新包分片未全部完成")
+
+        out.flush()
+        os.fsync(out.fileno())
+        out.seek(0)
+        hasher = hashlib.sha256()
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled()
+            block = out.read(1024 * 1024)
+            if not block:
+                break
+            hasher.update(block)
+        actual = hasher.hexdigest()
+        if actual != expected:
+            raise ValueError("更新包 SHA-256 校验不通过，已丢弃")
+        out.close()
+        out = None
+        final_path = folder / f"AgentRelaySetup-update-{expected[:12]}.exe"
+        os.replace(tmp_path, final_path)
+        return {"path": str(final_path), "sha256": actual, "size": expected_size}
+    finally:
+        if out is not None:
+            try:
+                out.close()
+            except OSError:
+                pass
+        tmp_path.unlink(missing_ok=True)
+
+
 def start_verified_update_download(url, expected_sha256, dest_dir, expected_size=0, channel="auto", custom_prefix=""):
     if not _allowed_url(url) or not re.fullmatch(r"[0-9a-f]{64}", str(expected_sha256 or "").lower()):
         raise ValueError("下载地址或 SHA-256 校验摘要无效")
@@ -419,6 +651,71 @@ def start_verified_update_download(url, expected_sha256, dest_dir, expected_size
             candidates = _candidate_channels(
                 url, channel, custom_prefix=custom_prefix, cancel_event=job_cancel
             )
+            if job_cancel.is_set():
+                _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")
+                return
+
+            # Use multi-connection Range download for installers >= 1 MiB.
+            use_size = max(0, int(expected_size or 0))
+            if use_size >= 1024 * 1024:
+                parallel_sources = candidates[:3] if (channel == "auto" and not custom_prefix) else candidates
+                n_src = len(parallel_sources)
+                mode_label = (
+                    f"并发加速（{n_src} 线路 · 6 线程）"
+                    if n_src > 1
+                    else f"{parallel_sources[0][1]}（6 线程并发）"
+                )
+                t_start = time.monotonic()
+
+                def _on_par_progress(downloaded, total):
+                    elapsed = max(0.05, time.monotonic() - t_start)
+                    with _LOCK:
+                        if _ACTIVE_JOB["id"] != job_id or job_cancel.is_set():
+                            return
+                        pct = min(99, int(downloaded * 100 / total)) if total > 0 else 0
+                        _DOWNLOAD_STATE.update(
+                            downloaded=downloaded,
+                            total=total,
+                            percent=pct,
+                            speed_bps=int(downloaded / elapsed),
+                        )
+
+                if not _update_if_active(channel=mode_label, downloaded=0, percent=0, speed_bps=0, error=""):
+                    return
+                try:
+                    res = download_verified_update_parallel(
+                        parallel_sources,
+                        expected_sha256,
+                        dest_dir,
+                        use_size,
+                        workers=6,
+                        on_progress=_on_par_progress,
+                        cancel_event=job_cancel,
+                    )
+                    _update_if_active(
+                        status="done",
+                        downloaded=res["size"],
+                        total=res["size"],
+                        percent=100,
+                        speed_bps=0,
+                        path=res["path"],
+                        sha256=res["sha256"],
+                        channel=mode_label,
+                        error="",
+                    )
+                    return
+                except DownloadCancelled:
+                    _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")
+                    return
+                except _RangeUnsupported as exc:
+                    last_err = str(exc)
+                except Exception as exc:
+                    last_err = f"{mode_label}: {exc}"
+                    # Strict manual channel: never fall back to other channels.
+                    if channel != "auto" or custom_prefix:
+                        _update_if_active(status="error", speed_bps=0, error=last_err)
+                        return
+
             for _cid, label, target_url, use_proxy in candidates:
                 if job_cancel.is_set():
                     _update_if_active(status="cancelled", speed_bps=0, error="已取消下载")

@@ -300,6 +300,79 @@ class TestMaintenance(unittest.TestCase):
                 )
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
+    def test_parallel_range_download_and_retry(self):
+        import hashlib
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+
+        payload = os.urandom(300_000)
+        digest = hashlib.sha256(payload).hexdigest()
+
+        class RangeHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/fail"):
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                if self.path.startswith("/norange"):
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+                rng = self.headers.get("Range", "")
+                if rng.startswith("bytes="):
+                    s, e = rng[6:].split("-", 1)
+                    start, end = int(s), int(e)
+                    chunk = payload[start:end + 1]
+                    self.send_response(206)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                    return
+                self.send_response(200)
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), RangeHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # 1. Multi-source striping retries cleanly when one source returns 503.
+                sources = [
+                    ("bad", "bad", f"http://127.0.0.1:{port}/fail", False),
+                    ("ok", "ok", f"http://127.0.0.1:{port}/ok", False),
+                ]
+                res = app_maintenance.download_verified_update_parallel(
+                    sources, digest, tmp, len(payload), workers=4, chunk_size=65536
+                )
+                self.assertEqual(res["sha256"], digest)
+                self.assertEqual(Path(res["path"]).read_bytes(), payload)
+                # 2. Server returning HTTP 200 raises _RangeUnsupported cleanly.
+                with self.assertRaises(app_maintenance._RangeUnsupported):
+                    app_maintenance.download_verified_update_parallel(
+                        [("nr", "nr", f"http://127.0.0.1:{port}/norange", False)],
+                        digest, tmp, len(payload), workers=2, chunk_size=65536
+                    )
+                # 3. Cancelled parallel download leaves zero temp files.
+                evt = threading.Event()
+                evt.set()
+                with self.assertRaises(app_maintenance.DownloadCancelled):
+                    app_maintenance.download_verified_update_parallel(
+                        [("ok", "ok", f"http://127.0.0.1:{port}/ok", False)],
+                        digest, tmp, len(payload), workers=2, chunk_size=65536, cancel_event=evt
+                    )
+                self.assertFalse(list(Path(tmp).glob(".update-*.part")))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def test_cleanup_update_installers_on_startup(self):
         with tempfile.TemporaryDirectory() as tmp:
             upd = Path(tmp) / "updates"

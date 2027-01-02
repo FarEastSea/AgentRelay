@@ -145,6 +145,7 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
  const [devAddName,setDevAddName]=useState<Record<string,string>>({})
  const [devAddClient,setDevAddClient]=useState<Record<string,string>>({})
  const [rProjects,setRProjects]=useState(false)
+ const [localPending,setLocalPending]=useState<''|'starting'|'stopping'>('')
  const nodeGrant=7
  const clientOptions:[string,string][]=[['codex','Codex'],['antigravity','Antigravity'],['workbuddy','WorkBuddy'],['muse','Muse'],['doubao','豆包']]
  const [leftOpen,setLeftOpen]=useState(true)
@@ -346,10 +347,18 @@ function Workspace({session,open,phone,apiBase,setApiBase,themeState}:{phone:()=
          </div>
          <small>取消勾选可切回只读/忽略配置沙箱；Muse / 豆包等云端运行时始终使用自身完整环境。</small>
        </details>
-       <button disabled={busy||studio?.status==='active'||studio?.busy} onClick={()=>act(async()=>{
-         if(!data.local?.running&&!confirm('将持续领取本机待办直至手动点击「暂停领取」。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
-         await api(data.local?.running?'pause':workFiles?'local?projects=true':'local',{})
-       })}>{data.local.running?'暂停领取':'启用本机协作'}</button>
+       <button disabled={busy||Boolean(localPending)||studio?.status==='active'||studio?.busy} onClick={()=>act(async()=>{
+         const wasRunning=Boolean(data.local?.running)
+         if(!wasRunning&&!confirm('将持续领取本机待办直至手动点击「暂停领取」。任务与前序成果会交给所选官方客户端，工程模式下包含授权源码，每步可请求最多三次上下文，消耗账号额度。确认只使用可分享的内容？'))return
+         setLocalPending(wasRunning?'stopping':'starting')
+         try{
+           const res=await api(wasRunning?'pause':workFiles?'local?projects=true':'local',{})
+           const nextLocal=res?.local??{running:!wasRunning,left:0,done:wasRunning?(data.local?.done??0):0,reason:''}
+           set(old=>({...old,local:nextLocal}))
+         }finally{
+           setLocalPending('')
+         }
+       })}>{localPending==='starting'?'正在开启…':localPending==='stopping'?'正在暂停…':data.local.running?'暂停领取':'启用本机协作'}</button>
      </div>}
      <h2 style={{marginTop:12}}>成员 <span>按选择顺序起草、复核</span></h2>
      <div className="members">{ordered.map((m,i)=>{

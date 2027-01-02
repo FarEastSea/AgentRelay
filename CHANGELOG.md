@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+## [0.1.0-alpha.12] - 2027-01-02
+
+### Added
+- 应用内更新升级为 6 线程并发 `Range` 分片与多镜像条带下载：自动模式按响应头后实测流速度选取前 3 条线路并行拉取并对失败分片自动重试，手动渠道严格单线并发不回退，全程校验官方 SHA-256，取消即清理 `.update-*.part` 临时文件，服务端不支持 `206` 时自动回退单流下载。
+
+### Changed
+- CI 工作流（`release.yml` / `desktop.yml` / `ci.yml`）新增固定 SHA 的 `Swatinem/rust-cache` 缓存与 `pip` 缓存，并为 `desktop.yml` / `ci.yml` 启用并发自动取消。
+
+### Fixed
+- 修复点击「启用本机协作 / 暂停领取」最多延迟 6 秒且无反馈的问题：后端新增 `board.notify()` 与 `local_stop` 事件即时唤醒并在接口直接返回最新 `local` 状态，前端新增「正在开启… / 正在暂停…」过渡反馈。
+
 ## [0.1.0-alpha.11] - 2027-01-02
 
 ### Changed

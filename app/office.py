@@ -296,6 +296,7 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 remote_state["running"]=False
 
         activity={"running":False,"left":0,"done":0,"reason":""}
+        local_stop=threading.Event()
         with board.tx() as db:
             db.execute("CREATE TABLE IF NOT EXISTS client_prefs(client TEXT PRIMARY KEY, inherit_auth INTEGER NOT NULL)")
             saved={row[0]:bool(row[1]) for row in db.execute("SELECT client,inherit_auth FROM client_prefs").fetchall()}
@@ -304,12 +305,13 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
 
         def process(token,projects):
             try:
-                while activity["running"]:
+                while activity["running"] and not local_stop.is_set():
                     job=board.claim(token,projects=projects,stream=projects)
                     if job is None:
-                        time.sleep(2)
+                        local_stop.wait(2)
                         continue
                     activity["done"]+=1
+                    board.notify()
                     def pulse(stop,job):
                         while not stop.wait(60):
                             try:
@@ -336,8 +338,9 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 activity["reason"]=type(exc).__name__
             finally:
                 activity["running"]=False
-                activity["running"]=False
                 activity["left"]=0
+                local_stop.set()
+                board.notify()
                 remote_stop.set()
 
         def local_token():
@@ -522,15 +525,21 @@ def create_app(board, owner, *, local=False,world="default",spaces=None):
                 if activity["running"] or current["busy"] or current["status"]=="active":
                     raise Conflict("Already running")
                 token=local_token()
+                local_stop.clear()
                 activity.update(running=True,left=0,done=0,reason="")
                 threading.Thread(target=process,args=(token,projects),daemon=True).start()
-            return {"ok":True}
+                snap=activity.copy()
+            board.notify()
+            return {"ok":True,"local":snap}
 
         @app.post("/api/pause",dependencies=[Depends(admin)])
         def pause():
             activity["running"]=False
             activity["left"]=0
-            return {"ok":True}
+            local_stop.set()
+            snap=activity.copy()
+            board.notify()
+            return {"ok":True,"local":snap}
 
         @app.get("/api/clients/permissions",dependencies=[Depends(admin)])
         def client_perms_get():
